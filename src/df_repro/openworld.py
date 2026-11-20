@@ -1,0 +1,173 @@
+"""Open-world evaluation of the closed-world DF model (see docs/open-world.md).
+
+Decision rule: run the closed-world model, take its largest softmax probability. If it is
+below a threshold tau, answer "unmonitored" (label -1), otherwise answer the arg-max site.
+The model is trained on monitored sites only; unmonitored traces are used to pick tau
+(validation part) and to measure error rates (test part).
+
+Metrics follow the DF paper (appendix B.2): the question is binary, "monitored or not?".
+    TP = monitored trace flagged monitored      FN = monitored trace flagged unmonitored
+    FP = unmonitored trace flagged monitored    TN = unmonitored trace flagged unmonitored
+"""
+import argparse
+import json
+from pathlib import Path
+
+import numpy as np
+import torch
+
+from .data import (DEFAULT_NPZ, DEFAULT_OPEN_NPZ, UNMONITORED, load_splits, load_unmonitored,
+                   split_unmonitored)
+from .model import DF
+from .train import to_input
+
+RATIOS = (1, 10, 100, 1000)                 # unmonitored : monitored visits
+TAUS = (0.0, 0.5, 0.9, 0.99, 0.999)         # tau = 0 never rejects (plain closed-world model)
+
+
+@torch.no_grad()
+def softmax_scores(model, x, device, batch_size=256):
+    """-> (confidence float [n], predicted site int [n]): max softmax probability and its arg-max."""
+    model.eval()
+    conf, pred = [], []
+    for i in range(0, len(x), batch_size):
+        p = model(to_input(torch.from_numpy(x[i:i + batch_size]), device)).softmax(1)
+        c, k = p.max(1)
+        conf.append(c.cpu().numpy())
+        pred.append(k.cpu().numpy())
+    return np.concatenate(conf), np.concatenate(pred)
+
+
+def decide(conf, pred, tau):
+    """Open-world answer per trace: the site, or UNMONITORED (-1) if confidence < tau."""
+    return np.where(conf >= tau, pred, UNMONITORED)
+
+
+def counts(tau, conf_mon, pred_mon, y_mon, conf_unm):
+    """Confusion counts for the binary monitored/unmonitored question at threshold tau,
+    plus `site_ok`: monitored traces flagged monitored AND given the right site."""
+    ans = decide(conf_mon, pred_mon, tau)
+    flagged_m = ans != UNMONITORED
+    fp = int((conf_unm >= tau).sum())
+    return {"tp": int(flagged_m.sum()), "fn": int((~flagged_m).sum()),
+            "fp": fp, "tn": len(conf_unm) - fp, "site_ok": int((ans == y_mon).sum())}
+
+
+def rates(c):
+    """TPR = TP/(TP+FN), FPR = FP/(FP+TN), exact-site recall = site_ok/(TP+FN)."""
+    n_mon, n_unm = c["tp"] + c["fn"], c["fp"] + c["tn"]
+    return {"tpr": c["tp"] / n_mon, "fpr": c["fp"] / n_unm, "site_recall": c["site_ok"] / n_mon}
+
+
+def precision_at_ratio(tpr, fpr, ratio):
+    """Precision when `ratio` unmonitored visits occur per monitored visit.
+
+    Per 1 monitored visit we expect `tpr` true alarms and `ratio * fpr` false alarms, so
+    precision = tpr / (tpr + ratio * fpr). nan if the classifier never raises an alarm.
+    """
+    alarms = tpr + ratio * fpr
+    return tpr / alarms if alarms > 0 else float("nan")
+
+
+def evaluate_open(conf_mon, pred_mon, y_mon, conf_unm, taus=TAUS, ratios=RATIOS):
+    """One row per tau: TPR, FPR, exact-site recall, and precision at each ratio."""
+    rows = []
+    for tau in taus:
+        r = rates(counts(tau, conf_mon, pred_mon, y_mon, conf_unm))
+        precision = {str(k): precision_at_ratio(r["tpr"], r["fpr"], k) for k in ratios}
+        rows.append({"tau": float(tau), **r, "precision": precision})
+    return rows
+
+
+def pick_tau(conf_mon, conf_unm, target_fpr=0.01):
+    """Smallest tau whose FPR on the *validation* unmonitored traces is <= target_fpr.
+    (Candidates are the observed confidences; the smaller tau, the more monitored traces kept.)"""
+    cands = np.unique(np.concatenate([conf_mon, conf_unm]))
+    for tau in cands:
+        if (conf_unm >= tau).mean() <= target_fpr:
+            return float(tau)
+    return float(cands[-1]) + 1e-9  # nothing reaches the target: reject everything
+
+
+def table_markdown(rows, ratios=RATIOS):
+    head = "| tau | TPR | FPR | site recall | " + " | ".join(f"prec {k}:1" for k in ratios) + " |"
+    lines = [head, "|" + "---|" * (4 + len(ratios))]
+    for r in rows:
+        lines.append(f"| {r['tau']:.4f} | {r['tpr']:.4f} | {r['fpr']:.5f} | {r['site_recall']:.4f} | "
+                     + " | ".join(f"{r['precision'][str(k)]:.3f}" for k in ratios) + " |")
+    return "\n".join(lines)
+
+
+def plot(conf_mon, conf_unm, rows, path, ratios=RATIOS):
+    """Left: precision vs ratio for each tau. Right: precision-recall curve per ratio."""
+    import matplotlib
+    matplotlib.use("Agg")
+    import matplotlib.pyplot as plt
+
+    fig, (a1, a2) = plt.subplots(1, 2, figsize=(11, 4.2))
+    xs = np.logspace(0, 3, 50)
+    for r in rows:
+        a1.plot(xs, [precision_at_ratio(r["tpr"], r["fpr"], x) for x in xs], label=f"tau={r['tau']:g}")
+    a1.set(xscale="log", xlabel="unmonitored : monitored visits", ylabel="precision", ylim=(0, 1.02))
+    a1.legend(fontsize=8)
+    taus = np.unique(np.concatenate([conf_mon, conf_unm, [0.0]]))
+    taus = taus[np.linspace(0, len(taus) - 1, min(len(taus), 400)).astype(int)]
+    tpr = np.array([(conf_mon >= t).mean() for t in taus])
+    fpr = np.array([(conf_unm >= t).mean() for t in taus])
+    for k in ratios:
+        with np.errstate(invalid="ignore", divide="ignore"):
+            a2.plot(tpr, tpr / (tpr + k * fpr), label=f"{k}:1")
+    a2.set(xlabel="recall (TPR)", ylabel="precision", ylim=(0, 1.02))
+    a2.legend(title="unmonitored:monitored", fontsize=8)
+    fig.tight_layout()
+    Path(path).parent.mkdir(parents=True, exist_ok=True)
+    fig.savefig(path, dpi=130)
+
+
+def main():
+    ap = argparse.ArgumentParser(description="open-world evaluation of the DF model")
+    ap.add_argument("--npz", default=DEFAULT_NPZ, help="closed-world file (monitored sites)")
+    ap.add_argument("--open-npz", default=DEFAULT_OPEN_NPZ, help="unmonitored pool")
+    ap.add_argument("--weights", default="runs/awf100/df_awf100.pt")
+    ap.add_argument("--out-dir", default="runs/openworld")
+    ap.add_argument("--max-unmonitored", type=int, default=100_000, help="0 = whole pool")
+    ap.add_argument("--target-fpr", type=float, default=0.01, help="validation FPR used to pick tau")
+    ap.add_argument("--device", default="cuda" if torch.cuda.is_available() else "cpu")
+    a = ap.parse_args()
+
+    device = torch.device(a.device)
+    state = torch.load(a.weights, map_location=device, weights_only=True)
+    model = DF(n_classes=state["classifier.8.weight"].shape[0]).to(device)
+    model.load_state_dict(state)
+
+    splits = load_splits(a.npz)
+    x_valid = splits["valid"][0]
+    x_mon, y_mon = splits["test"]
+    pool = load_unmonitored(a.open_npz, max_traces=a.max_unmonitored)
+    i_val, i_test = split_unmonitored(len(pool))
+    cm_val, _ = softmax_scores(model, x_valid, device)
+    cu_val, _ = softmax_scores(model, pool[i_val], device)
+    cm, pm = softmax_scores(model, x_mon, device)
+    cu, _ = softmax_scores(model, pool[i_test], device)
+
+    tau_star = pick_tau(cm_val, cu_val, a.target_fpr)
+    taus = sorted({*TAUS, round(tau_star, 6)})
+    rows = evaluate_open(cm, pm, y_mon, cu, taus)
+    print(f"monitored test traces {len(cm)}, unmonitored test traces {len(cu)}; "
+          f"tau picked on validation for FPR<={a.target_fpr}: {tau_star:.6f}")
+    print(table_markdown(rows))
+
+    out = Path(a.out_dir)
+    out.mkdir(parents=True, exist_ok=True)
+    (out / "results.json").write_text(json.dumps(
+        {"tau_selected": tau_star, "target_fpr": a.target_fpr, "n_monitored_test": len(cm),
+         "n_unmonitored_test": len(cu), "rows": rows}, indent=2))
+    (out / "table.md").write_text(table_markdown(rows) + "\n")
+    try:
+        plot(cm, cu, rows, out / "open_world.png")
+    except ImportError:
+        print("matplotlib not installed: skipped the plot (uv pip install matplotlib)")
+
+
+if __name__ == "__main__":
+    main()

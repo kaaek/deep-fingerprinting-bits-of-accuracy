@@ -19,8 +19,11 @@ src/df_repro/data.py       load the .npz, fixed-seed stratified 8:1:1 split, dat
 src/df_repro/model.py      the DF CNN (paper Appendix A, Table 1)
 src/df_repro/train.py      training loop, test evaluation, saves weights + metrics.json
 src/df_repro/synthetic.py  SYNTHETIC stand-in data for tests/smoke runs (not real traces)
+src/df_repro/openworld.py  open-world evaluation: softmax threshold, TPR/FPR, precision per base rate
 tests/test_df.py           loader shape test + one-batch forward/train-step smoke test
+tests/test_openworld.py    metric arithmetic on a hand-computed example, unmonitored loader
 docs/df-notes.md           understanding aid          docs/results.md   results note
+docs/open-world.md         open-world stage: base rates, threshold, design (not yet run on real data)
 ```
 
 ## Setup
@@ -81,3 +84,24 @@ uv run python -m df_repro.train --npz data/synthetic.npz --limit 2000 --epochs 1
 
 GPU memory: batch 128 in fp32 peaks at about 1.1 GB, well inside 4 GB, so the paper's batch
 size was kept unchanged. `--device cpu` works for tiny runs only.
+
+## Open world (stage 2; written and tested on synthetic data, not yet run on real data)
+
+Read `docs/open-world.md`. It needs the closed-world weights above plus the unmonitored pool
+(105,724,222 bytes, not downloaded yet; deflate-compressed, expect slow reading):
+
+```bash
+curl -fL -C - -o data/awf/tor_open_400000w.npz \
+  https://tor-wf-dl.distrinet-research.be/files/tor_open_400000w.npz
+uv pip install matplotlib      # optional, only for the plot (not in uv.lock)
+uv run python -m df_repro.openworld          # table + runs/openworld/{results.json,table.md,open_world.png}
+```
+
+Smoke run without real data (SYNTHETIC traces and untrained random weights: numbers are meaningless):
+
+```bash
+uv run python -m df_repro.synthetic --out data/synthetic.npz --per-class 40 \
+  --out-open data/synthetic_open.npz --unmonitored 600
+uv run python -m df_repro.openworld --npz data/synthetic.npz --open-npz data/synthetic_open.npz \
+  --weights <any 100-class DF state dict> --device cpu
+```

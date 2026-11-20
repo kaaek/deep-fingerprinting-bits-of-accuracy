@@ -19,6 +19,8 @@ SPLIT = (0.8, 0.1, 0.1)   # DF paper section 5.2: train:valid:test = 8:1:1
 SPLIT_SEED = 0
 PARTS = ("train", "valid", "test")
 DEFAULT_NPZ = "data/awf/tor_100w_2500tr.npz"
+DEFAULT_OPEN_NPZ = "data/awf/tor_open_400000w.npz"
+UNMONITORED = -1          # explicit label for "not one of the monitored sites"
 
 # The label array is a pickled numpy object array. Never use allow_pickle=True on a
 # downloaded file: unpickle with a whitelist of the few globals numpy needs.
@@ -66,6 +68,41 @@ def load_npz(path: str | Path = DEFAULT_NPZ, chunk: int = 20000):
                 x[i:i + n] = fix_length(buf)
     classes, y = np.unique(names, return_inverse=True)
     return x, y.astype(np.int64), classes
+
+
+def load_unmonitored(path: str | Path = DEFAULT_OPEN_NPZ, max_traces: int = 100_000,
+                     seed: int = SPLIT_SEED, chunk: int = 20000):
+    """Open-world pool of unmonitored traces -> X int8 [n, 5000] (all of them get label -1).
+
+    Layout of tor_open_400000w.npz: `data` int16 [399989, 5000], deflate-compressed.
+    VERIFIED from the file's first bytes (HTTP range request). NOT VERIFIED: the `labels`
+    array (assumed one site per trace); it is deliberately never read, since every trace in
+    this pool is "unmonitored" no matter what it is called. Streams `data` chunk by chunk
+    and keeps a random `max_traces` of them (0 = keep all, ~2 GB as int8).
+    """
+    with zipfile.ZipFile(path) as z, z.open("data.npy") as fh:
+        shape, fortran, dtype = _read_header(fh)
+        if fortran or len(shape) != 2:
+            raise ValueError(f"unexpected data array {shape} fortran={fortran}")
+        n = shape[0]
+        keep = np.arange(n) if not max_traces or max_traces >= n else np.sort(
+            np.random.default_rng(seed).choice(n, max_traces, replace=False))
+        x = np.empty((len(keep), INPUT_LEN), dtype=np.int8)
+        row_bytes, done = shape[1] * dtype.itemsize, 0
+        for i in range(0, n, chunk):
+            m = min(chunk, n - i)
+            buf = np.frombuffer(fh.read(m * row_bytes), dtype=dtype).reshape(m, shape[1])
+            rows = keep[(keep >= i) & (keep < i + m)] - i
+            x[done:done + len(rows)] = fix_length(buf[rows])
+            done += len(rows)
+    return x
+
+
+def split_unmonitored(n: int, valid_frac: float = 0.2, seed: int = SPLIT_SEED):
+    """Random (valid, test) index split of the unmonitored pool. Valid picks the threshold."""
+    perm = np.random.default_rng(seed).permutation(n)
+    k = int(round(valid_frac * n))
+    return np.sort(perm[:k]), np.sort(perm[k:])
 
 
 def stratified_split(y: np.ndarray, fractions=SPLIT, seed: int = SPLIT_SEED):
