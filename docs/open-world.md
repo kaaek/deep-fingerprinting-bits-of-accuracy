@@ -1,8 +1,7 @@
 # Open world with realistic base rates
 
-Stage 2 of the project: relax DF's closed-world assumption. **Status: code written and unit-tested
-on synthetic traces only. No real open-world run has been done yet** (the real file is not
-downloaded; see "Data" below), so this note contains no real results.
+Stage 2 of the project: relax DF's closed-world assumption. **Status: run on the real unmonitored pool (section 7).** The code was first written and
+unit-tested on synthetic traces; the real results are below, with caveats.
 
 ## 1. What changes compared with the closed world
 
@@ -55,7 +54,7 @@ one, the model's **confidence**. The rule is:
 Low tau (0) never rejects, so it is the plain closed-world model and flags every unmonitored trace
 as monitored (FPR 100%). Raising tau lowers FPR (fewer false alarms) and TPR (some real monitored
 visits are rejected too): it trades precision against recall. The model is **not retrained**; it
-is the closed-world model of stage 1 (`runs/awf100/df_awf100.pt`). The DF paper instead adds
+is the closed-world model of stage 1 (`df_awf100.pt`, the stage 1 weights). The DF paper instead adds
 unmonitored traces to training as an extra class ("Standard model"); that is a possible later variant.
 
 ## 4. How the evaluation works (`df_repro/openworld.py`)
@@ -104,3 +103,54 @@ the right site. The paper's binary TP does not require the right site; site reca
   favourable condition (no time drift, see stage 3 ideas in `df-notes.md`).
 * **Unmonitored traffic is assumed homogeneous.** Real users repeat visits to a few popular sites,
   which would not look like one visit each to 400,000 sites.
+
+## 7. Real results (closed-world weights, no retraining)
+
+Run: `df_repro.openworld` with the stage 1 weights (test accuracy 99.58%), the AWF-100 file for the
+monitored traces and 100,000 randomly sampled traces (the default cap; seed 0) from
+`tor_open_400000w.npz` as unmonitored, split 20,000 validation / 80,000 test. Monitored
+test set: 25,000 traces. Wall time about 1 to 2 minutes on the RTX 3050 including reading the pool.
+Outputs: `runs/openworld/{results.json,table.md}` (gitignored); plot copied to `docs/open-world.png`.
+
+**Threshold choice.** The rule "smallest tau with validation FPR <= 1%" selected
+**tau = 0.999999** (0.9999993). That is the very top of the softmax range: the closed-world model is
+extremely confident on many unmonitored traces too, so only a near-1 threshold rejects them. Every
+softmax output is float32, so confidences this close to 1 are near the numerical resolution; the
+result is sensitive to the exact tau.
+
+| tau | TPR | FPR | site recall | prec 1:1 | prec 10:1 | prec 100:1 | prec 1000:1 |
+|---|---|---|---|---|---|---|---|
+| 0 (plain closed world) | 1.0000 | 1.00000 | 0.9958 | 0.500 | 0.091 | 0.010 | 0.001 |
+| 0.5 | 0.9987 | 0.79963 | 0.9955 | 0.555 | 0.111 | 0.012 | 0.001 |
+| 0.9 | 0.9939 | 0.41087 | 0.9925 | 0.708 | 0.195 | 0.024 | 0.002 |
+| 0.99 | 0.9900 | 0.21686 | 0.9893 | 0.820 | 0.313 | 0.044 | 0.005 |
+| 0.999 | 0.9837 | 0.10969 | 0.9836 | 0.900 | 0.473 | 0.082 | 0.009 |
+| **0.999999 (selected)** | **0.9359** | **0.01150** | 0.9359 | **0.988** | **0.891** | **0.449** | **0.075** |
+
+![precision vs base rate](open-world.png)
+
+**Reading it.**
+
+* At the selected tau the attacker flags 93.6% of monitored visits and 1.15% of unmonitored ones
+  (test FPR 1.15% against the 1% validation target; 80,000 unmonitored test traces, so about
+  920 false alarms). Site recall equals TPR: every accepted monitored trace was also assigned the
+  right site.
+* Precision falls with the base rate as predicted by section 2: 98.8% at 1:1, 89.1% at 10:1,
+  **44.9% at 100:1 and 7.5% at 1000:1**. At 1000:1 about 92 of 100 alarms are false.
+* Lower, more common thresholds are much worse: at tau = 0.99 (a typical "confident" cutoff)
+  FPR is 21.7% and precision at 100:1 is 4.4%. The closed-world model is confident on many
+  traffic patterns it never saw, which is the weakness of the max-softmax rule noted in section 6.
+
+**Caveats.**
+
+* Precision at 10:1 and above is computed by reweighting TPR and FPR (section 4), not by a test set with that mix.
+  At 1000:1 the estimate depends on an FPR of about 1e-2 measured from ~920 events, so it carries
+  sampling noise (a binomial interval on FPR of roughly +-0.07 percentage points, which moves the 1000:1 precision by
+  about +-0.5 points). Seed-to-seed variation (pool sample, split) was not measured, and only 100,000 of
+  the ~400,000 pool traces were used.
+* tau was selected on 20,000 validation unmonitored traces; test FPR landed slightly above the target.
+* Whether pool sites overlap the 100 monitored sites is still **unchecked**: the pool's `labels`
+  array is a pickled object array, which we did not load. Overlap would make the FPR here look worse than the truth.
+* Monitored and unmonitored traces come from the same crawl setup and the unmonitored traffic is
+  one visit per site, which is favourable to the attacker compared with real browsing.
+* Not tested: DF's "Standard model" with an unmonitored class, other score functions, or other seeds.
