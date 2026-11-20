@@ -89,11 +89,16 @@ def pick_tau(conf_mon, conf_unm, target_fpr=0.01):
     return float(cands[-1]) + 1e-9  # nothing reaches the target: reject everything
 
 
+def select_taus(tau_star):
+    """Fixed grid plus the exact selected threshold (not a rounded copy of it)."""
+    return sorted({*TAUS, float(tau_star)})
+
+
 def table_markdown(rows, ratios=RATIOS):
     head = "| tau | TPR | FPR | site recall | " + " | ".join(f"prec {k}:1" for k in ratios) + " |"
     lines = [head, "|" + "---|" * (4 + len(ratios))]
     for r in rows:
-        lines.append(f"| {r['tau']:.4f} | {r['tpr']:.4f} | {r['fpr']:.5f} | {r['site_recall']:.4f} | "
+        lines.append(f"| {r['tau']:.10g} | {r['tpr']:.4f} | {r['fpr']:.5f} | {r['site_recall']:.4f} | "
                      + " | ".join(f"{r['precision'][str(k)]:.3f}" for k in ratios) + " |")
     return "\n".join(lines)
 
@@ -151,7 +156,7 @@ def main():
     cu, _ = softmax_scores(model, pool[i_test], device)
 
     tau_star = pick_tau(cm_val, cu_val, a.target_fpr)
-    taus = sorted({*TAUS, round(tau_star, 6)})
+    taus = select_taus(tau_star)
     rows = evaluate_open(cm, pm, y_mon, cu, taus)
     print(f"monitored test traces {len(cm)}, unmonitored test traces {len(cu)}; "
           f"tau picked on validation for FPR<={a.target_fpr}: {tau_star:.6f}")

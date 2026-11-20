@@ -5,7 +5,7 @@ import torch
 from df_repro.data import INPUT_LEN, UNMONITORED, load_unmonitored, split_unmonitored
 from df_repro.model import DF
 from df_repro.openworld import (counts, decide, evaluate_open, pick_tau, precision_at_ratio,
-                                rates, softmax_scores)
+                                rates, select_taus, softmax_scores, table_markdown)
 from df_repro.synthetic import make_synthetic_unmonitored
 
 # Hand-made example: 4 monitored and 5 unmonitored traces (all numbers are made up).
@@ -58,3 +58,12 @@ def test_unmonitored_loader_and_pipeline_on_synthetic(tmp_path):
     torch.manual_seed(0)
     conf, pred = softmax_scores(DF(n_classes=5), x[:8], "cpu")  # untrained model: shapes only
     assert conf.shape == pred.shape == (8,) and ((conf > 0) & (conf <= 1)).all()
+
+
+def test_exact_selected_tau_is_evaluated_and_printed():
+    tau = 0.9999992847
+    taus = select_taus(tau)
+    assert tau in taus                      # not rounded to 6 digits
+    rows = evaluate_open(CONF_M, PRED_M, Y_M, CONF_U, taus=taus, ratios=(1,))
+    assert any(r["tau"] == tau for r in rows)
+    assert "0.9999992847" in table_markdown(rows, ratios=(1,))

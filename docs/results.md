@@ -40,16 +40,17 @@ variation was not measured.
 The same weights, with no retraining, were evaluated against 100,000 sampled unmonitored traces
 from `tor_open_400000w.npz` using a max-softmax threshold (details and caveats in
 `docs/open-world.md`, section 7). tau was chosen on validation data as the smallest value with
-FPR <= 1%, which gave tau = 0.999999. On the test split that gives TPR 93.6% and FPR 1.15%.
+FPR <= 1%, which gave tau = 0.9999992847 (evaluated at that exact value). On the test split that gives TPR 92.8% and FPR 1.06%
+(an earlier run at the rounded 0.999999 gave 93.6% and 1.15%).
 Precision (alarm is a real monitored visit) by unmonitored:monitored ratio:
 
 | 1:1 | 10:1 | 100:1 | 1000:1 |
 |---|---|---|---|
-| 98.8% | 89.1% | 44.9% | 7.5% |
+| 98.9% | 89.8% | 46.8% | 8.1% |
 
 The 99.6% closed-world accuracy therefore does not carry over: at a 100:1 base rate fewer than
-half the alarms are correct, and at 1000:1 about 1 in 13. The 100:1 and 1000:1 figures are
-reweighted estimates from one run (one seed, ~920 false alarms), not measured on a mixed test set.
+half the alarms are correct, and at 1000:1 about 1 in 12. The 100:1 and 1000:1 figures are
+reweighted estimates from one run (one seed, ~844 false alarms), not measured on a mixed test set.
 Whether pool sites overlap the monitored sites was not checked.
 
 ## Reproduce

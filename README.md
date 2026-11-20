@@ -23,7 +23,7 @@ src/df_repro/openworld.py  open-world evaluation: softmax threshold, TPR/FPR, pr
 tests/test_df.py           loader shape test + one-batch forward/train-step smoke test
 tests/test_openworld.py    metric arithmetic on a hand-computed example, unmonitored loader
 docs/df-notes.md           understanding aid          docs/results.md   results note
-docs/open-world.md         open-world stage: base rates, threshold, design (not yet run on real data)
+docs/open-world.md         open-world stage: base rates, threshold, design (run on real data, section 7)
 ```
 
 ## Setup
@@ -79,13 +79,14 @@ Smoke runs without real data (SYNTHETIC traces, accuracy meaningless):
 
 ```bash
 uv run python -m df_repro.synthetic --out data/synthetic.npz
-uv run python -m df_repro.train --npz data/synthetic.npz --limit 2000 --epochs 1 --device cpu
+uv run python -m df_repro.train --npz data/synthetic.npz --limit 2000 --epochs 1 --device cpu \
+  --out-dir runs/smoke   # scratch dir: the default would overwrite runs/awf100
 ```
 
 GPU memory: batch 128 in fp32 peaks at about 1.1 GB, well inside 4 GB, so the paper's batch
 size was kept unchanged. `--device cpu` works for tiny runs only.
 
-## Open world (stage 2; written and tested on synthetic data, not yet run on real data)
+## Open world (stage 2; run on real data, results in docs/open-world.md section 7 and docs/results.md)
 
 Read `docs/open-world.md`. It needs the closed-world weights above plus the unmonitored pool
 (105,724,222 bytes, not downloaded yet; deflate-compressed, expect slow reading):

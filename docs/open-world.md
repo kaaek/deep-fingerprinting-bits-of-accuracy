@@ -113,10 +113,11 @@ test set: 25,000 traces. Wall time about 1 to 2 minutes on the RTX 3050 includin
 Outputs: `runs/openworld/{results.json,table.md}` (gitignored); plot copied to `docs/open-world.png`.
 
 **Threshold choice.** The rule "smallest tau with validation FPR <= 1%" selected
-**tau = 0.999999** (0.9999993). That is the very top of the softmax range: the closed-world model is
+**tau = 0.9999992847** (printed as 0.999999 elsewhere). That is the very top of the softmax range: the closed-world model is
 extremely confident on many unmonitored traces too, so only a near-1 threshold rejects them. Every
 softmax output is float32, so confidences this close to 1 are near the numerical resolution; the
-result is sensitive to the exact tau.
+result is sensitive to the exact tau. The evaluation uses this exact value; an earlier version of this run
+evaluated at the rounded 0.999999 and reported different (slightly higher TPR and FPR) numbers, see below.
 
 | tau | TPR | FPR | site recall | prec 1:1 | prec 10:1 | prec 100:1 | prec 1000:1 |
 |---|---|---|---|---|---|---|---|
@@ -125,26 +126,33 @@ result is sensitive to the exact tau.
 | 0.9 | 0.9939 | 0.41087 | 0.9925 | 0.708 | 0.195 | 0.024 | 0.002 |
 | 0.99 | 0.9900 | 0.21686 | 0.9893 | 0.820 | 0.313 | 0.044 | 0.005 |
 | 0.999 | 0.9837 | 0.10969 | 0.9836 | 0.900 | 0.473 | 0.082 | 0.009 |
-| **0.999999 (selected)** | **0.9359** | **0.01150** | 0.9359 | **0.988** | **0.891** | **0.449** | **0.075** |
+| **0.9999992847 (selected)** | **0.9277** | **0.01055** | 0.9277 | **0.989** | **0.898** | **0.468** | **0.081** |
 
 ![precision vs base rate](open-world.png)
 
 **Reading it.**
 
-* At the selected tau the attacker flags 93.6% of monitored visits and 1.15% of unmonitored ones
-  (test FPR 1.15% against the 1% validation target; 80,000 unmonitored test traces, so about
-  920 false alarms). Site recall equals TPR: every accepted monitored trace was also assigned the
+* At the selected tau the attacker flags 92.8% of monitored visits and 1.06% of unmonitored ones
+  (test FPR 1.06% against the 1% validation target; 80,000 unmonitored test traces, so about
+  844 false alarms). Site recall equals TPR: every accepted monitored trace was also assigned the
   right site.
-* Precision falls with the base rate as predicted by section 2: 98.8% at 1:1, 89.1% at 10:1,
-  **44.9% at 100:1 and 7.5% at 1000:1**. At 1000:1 about 92 of 100 alarms are false.
+* Precision falls with the base rate as predicted by section 2: 98.9% at 1:1, 89.8% at 10:1,
+  **46.8% at 100:1 and 8.1% at 1000:1**. At 1000:1 about 92 of 100 alarms are false.
 * Lower, more common thresholds are much worse: at tau = 0.99 (a typical "confident" cutoff)
   FPR is 21.7% and precision at 100:1 is 4.4%. The closed-world model is confident on many
   traffic patterns it never saw, which is the weakness of the max-softmax rule noted in section 6.
 
+**Change from the rounded-threshold run.** The first run evaluated at tau = 0.999999 (rounded) instead of
+the selected 0.9999992847: TPR 93.6%, FPR 1.15%, precision 98.8 / 89.1 / 44.9 / 7.5% at 1:1, 10:1, 100:1,
+1000:1. At the exact threshold: TPR 92.8% (-0.8 points), FPR 1.06% (-0.09 points), precision 98.9 / 89.8 /
+46.8 / 8.1% (+0.1, +0.7, +1.9, +0.6 points). The rounding mattered because so many confidences sit between the two values;
+the qualitative conclusions are unchanged. `docs/open-world.png` was not regenerated (matplotlib is not installed and
+the environment is offline), so it still shows the rounded-threshold run.
+
 **Caveats.**
 
 * Precision at 10:1 and above is computed by reweighting TPR and FPR (section 4), not by a test set with that mix.
-  At 1000:1 the estimate depends on an FPR of about 1e-2 measured from ~920 events, so it carries
+  At 1000:1 the estimate depends on an FPR of about 1e-2 measured from ~844 events, so it carries
   sampling noise (a binomial interval on FPR of roughly +-0.07 percentage points, which moves the 1000:1 precision by
   about +-0.5 points). Seed-to-seed variation (pool sample, split) was not measured, and only 100,000 of
   the ~400,000 pool traces were used.
