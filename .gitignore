@@ -1,0 +1,8 @@
+# raw data, trained weights, metrics: never committed
+data/
+runs/
+.venv/
+__pycache__/
+*.pkl
+*.pt
+.pytest_cache/
