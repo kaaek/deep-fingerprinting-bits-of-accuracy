@@ -1,0 +1,351 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>df-open-world C4 map</title>
+<link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500&family=IBM+Plex+Sans:wght@400;500;600&display=swap" rel="stylesheet">
+<style>
+:root{
+  --ink:#14181d; --text:#262d35; --muted:#4a5561; --bg:#ffffff; --band:#f1f3f5; --rule:#d5dae0;
+  --blue:#0a58b5; --teal:#0b6b60; --teal-bg:#d9eee9; --grey:#e3e7eb; --red:#b3261e; --red-bg:#fbe5e3;
+  --s1:8px; --s2:16px; --s3:24px; --s4:32px; --s5:48px; --s6:64px;
+  --line:2px;
+  --sans:"IBM Plex Sans","Segoe UI",system-ui,-apple-system,"Helvetica Neue",sans-serif;
+  --mono:"IBM Plex Mono",ui-monospace,"SF Mono",Menlo,Consolas,monospace;
+}
+*{box-sizing:border-box;border-radius:0}
+html{color-scheme:light;scroll-behavior:smooth}
+body{margin:0;background:var(--bg);color:var(--text);font:400 17px/1.6 var(--sans);-webkit-text-size-adjust:100%}
+.wrap{max-width:880px;margin:0 auto;padding:0 var(--s2)}
+code{font-family:var(--mono);font-size:.86em;color:var(--ink);overflow-wrap:anywhere}
+h1,h2,h3,h4,h5{color:var(--ink);font-family:var(--sans);line-height:1.25;margin:0}
+.top{background:var(--ink);color:#fff;padding:var(--s5) 0 var(--s4)}
+.top h1{color:#fff;font-size:clamp(28px,6vw,44px);font-weight:600;margin:var(--s1) 0 var(--s2)}
+.eyebrow{font:500 14px/1.4 var(--mono);letter-spacing:.02em;color:#c9d1d9;margin:0;overflow-wrap:anywhere}
+.lead{font-size:19px;max-width:680px;margin:0 0 var(--s2)}
+.meta{font-size:15px;color:#c9d1d9;margin:0 0 var(--s3)}
+.top code{color:#fff}
+.toc{display:flex;flex-wrap:wrap;gap:var(--s1) var(--s3)}
+.toc a{color:#fff;font-weight:500;font-size:15px;text-decoration:underline;text-underline-offset:4px;text-decoration-thickness:2px}
+.toc a:hover{color:#9cc7f5}
+section{padding:var(--s5) 0 0}
+h2{font-size:clamp(26px,5vw,34px);font-weight:600;margin-bottom:var(--s1)}
+h2 .lv{display:block;font:500 14px/1.4 var(--mono);color:var(--blue);text-transform:uppercase;letter-spacing:.06em;margin-bottom:var(--s1)}
+h3{font-size:22px;font-weight:600;margin:var(--s5) 0 var(--s1)}
+h5{font-size:16px;font-weight:600;margin:var(--s3) 0 var(--s1)}
+.intro{max-width:720px;margin:0 0 var(--s3)}
+.cap{max-width:720px;color:var(--muted);margin:var(--s2) 0 0}
+.small{font-size:15px;color:var(--muted);margin:var(--s2) 0 0}
+a{color:var(--blue)}
+a.nt{font:500 13px/1 var(--mono);white-space:nowrap;margin-left:var(--s1)}
+.side{display:flex;gap:var(--s2);align-items:flex-start;margin:var(--s3) 0 0;max-width:720px}
+.side .ic{flex:none;color:var(--red);margin-top:4px}
+
+/* glossary */
+.gloss{display:grid;grid-template-columns:1fr 1fr;gap:var(--s3) var(--s4);margin:0}
+.gloss dt{font-weight:600;color:var(--ink)}
+.gloss dd{margin:0;font-size:16px}
+@media(max-width:640px){.gloss{grid-template-columns:1fr}}
+
+/* icons */
+.ic{width:24px;height:24px;flex:none;fill:none;stroke:currentColor;stroke-width:2;stroke-linecap:butt;stroke-linejoin:miter}
+
+/* legend + nodes */
+.legend{display:grid;grid-template-columns:repeat(auto-fit,minmax(200px,1fr));gap:var(--s2)}
+.node{display:flex;gap:var(--s2);align-items:flex-start;padding:var(--s2);text-align:left;min-width:0}
+.node .nb{display:flex;flex-direction:column;gap:4px;min-width:0}
+.node b{font-weight:600;font-size:17px;line-height:1.3;overflow-wrap:anywhere}
+.node span{font-size:15px;line-height:1.5}
+.node code{font-size:13px;margin-top:4px;display:block}
+.k-person{background:var(--ink);color:#fff}
+.k-code{background:var(--blue);color:#fff}
+.k-data{background:var(--teal-bg);color:var(--ink)}
+.k-data .ic{color:var(--teal)}
+.k-ext{background:var(--grey);color:var(--ink)}
+.k-warn{background:var(--red-bg);color:var(--ink)}
+.k-warn .ic{color:var(--red)}
+.k-person code,.k-code code{color:#fff}
+.k-person .ic,.k-code .ic{color:#fff}
+
+/* diagrams */
+.dg{margin:var(--s4) 0 0;padding:var(--s3) 0 0}
+.dg h4{font-size:17px;font-weight:600;margin-bottom:var(--s2)}
+.flow{background:var(--band);padding:var(--s4) var(--s3);display:flex;flex-direction:column;align-items:center}
+.flow>.node{width:100%;max-width:560px}
+.flow>.pair,.flow>.trio{width:100%;max-width:720px}
+.pair{display:grid;grid-template-columns:1fr 1fr;gap:var(--s2)}
+.pair .col{display:flex;flex-direction:column;align-items:stretch;min-width:0}
+.pair .col>.node,.pair>.node{height:100%}
+.pair .col .link{align-self:center}
+.trio{display:grid;grid-template-columns:repeat(3,1fr);gap:var(--s2)}
+.trio .node{height:100%}
+@media(max-width:640px){
+  .pair,.trio{grid-template-columns:1fr}
+  .flow{padding:var(--s3) var(--s2)}
+}
+figcaption{margin-top:var(--s2);max-width:720px;color:var(--ink);font-size:16px}
+
+/* arrows: one weight (2px), one head */
+.link{display:flex;align-items:center;gap:var(--s2);min-height:48px;padding:0;color:var(--ink);align-self:center}
+.link .ar{width:16px;height:32px;fill:none;stroke:var(--ink);stroke-width:2;stroke-linejoin:miter;stroke-linecap:butt;flex:none}
+.ll{font-size:14px;color:var(--ink);line-height:1.3;max-width:300px}
+.flow>.link{margin:0}
+.pair .col>.link{margin:0}
+.link:empty{min-height:0}
+
+/* trace strip */
+.strip{display:flex;flex-wrap:wrap;gap:4px;align-items:center;justify-content:center;max-width:560px}
+.strip i{font:500 13px/1 var(--mono);font-style:normal;width:32px;height:32px;display:flex;align-items:center;justify-content:center}
+.strip .o{background:var(--blue);color:#fff}
+.strip .i{background:var(--ink);color:#fff}
+.strip .p{background:#fff;color:var(--muted);outline:2px solid var(--rule);outline-offset:-2px}
+.strip em{font:400 14px/1 var(--sans);font-style:normal;color:var(--muted);margin-left:var(--s1)}
+
+/* rule */
+.rule{display:grid;grid-template-columns:1fr 1fr;gap:var(--s2);width:100%;max-width:640px}
+.rl{padding:var(--s2);display:flex;flex-direction:column;gap:4px;font-size:15px}
+.rl:first-child{background:var(--grey);color:var(--ink)}
+.rl:last-child{background:var(--blue);color:#fff}
+.rl .r1,.rl .r2{font:500 15px/1.3 var(--mono)}
+.rl b{font-size:17px}
+.scale{display:flex;justify-content:space-between;width:100%;max-width:640px;margin-top:var(--s2);font:500 14px/1.3 var(--mono);color:var(--ink)}
+.flow .small{max-width:640px;text-align:left;color:var(--ink)}
+@media(max-width:640px){.rule{grid-template-columns:1fr}.scale{display:none}}
+
+/* 2x2 */
+.grid22{display:grid;grid-template-columns:minmax(0,1.1fr) minmax(0,1fr) minmax(0,1fr);gap:var(--s1);width:100%;max-width:720px}
+.gh{font-weight:600;font-size:14px;color:var(--ink);padding:var(--s1);align-self:end}
+.gr{font-weight:600;font-size:15px;color:var(--ink);padding:var(--s1);align-self:center}
+.gr span{font-weight:400;font-size:14px;color:var(--muted)}
+.gc{padding:var(--s2);display:flex;flex-direction:column;gap:4px;font-size:14px;min-width:0}
+.gc b{font-size:22px;line-height:1.1}
+.tp,.tn{background:var(--teal-bg);color:var(--ink)}
+.fp,.fn{background:var(--red-bg);color:var(--ink)}
+.forms{list-style:none;padding:0;margin:var(--s3) 0 0;width:100%;max-width:720px;display:grid;gap:var(--s1);font-size:16px}
+@media(max-width:480px){.grid22{grid-template-columns:minmax(0,.9fr) minmax(0,1fr) minmax(0,1fr);gap:4px}.gh{font-size:13px}.gr{font-size:14px}.gc{padding:var(--s1)}}
+
+/* steps */
+.steps{background:var(--band);padding:var(--s3)}
+.steps h5:first-child{margin-top:0}
+.st{list-style:none;margin:0 0 var(--s2);padding:0;display:grid;gap:var(--s2)}
+.st li{display:flex;gap:var(--s2);align-items:flex-start}
+.st .num{flex:none;width:32px;height:32px;background:var(--blue);color:#fff;font:600 15px/32px var(--sans);text-align:center}
+.st li div{display:flex;flex-direction:column;gap:2px;min-width:0}
+.st li span{font-size:16px}
+
+/* stats and bars */
+.stats{display:grid;grid-template-columns:repeat(auto-fit,minmax(200px,1fr));gap:var(--s3) var(--s4);margin:var(--s3) 0}
+.stat{margin:var(--s3) 0 0}
+.stats .stat{margin:0}
+.big{font:600 clamp(40px,8vw,56px)/1.05 var(--sans);color:var(--blue);letter-spacing:-.01em}
+.stat p{margin:var(--s1) 0 0;max-width:640px}
+.bars{background:var(--band);padding:var(--s3);display:grid;gap:var(--s3)}
+.bl{font-weight:600;color:var(--ink);margin-bottom:var(--s1)}
+.b{display:grid;grid-template-columns:88px 1fr 64px;gap:var(--s1);align-items:center;margin-bottom:4px}
+.bn{font-size:14px;color:var(--ink)}
+.bt{height:16px;background:#fff;display:block}
+.bt i{display:block;height:100%}
+.t0{background:#8a95a1}.t1{background:#4f8fd6}.t2{background:var(--blue)}
+.bv{font:500 14px/1 var(--mono);color:var(--ink);text-align:right}
+.bars+figcaption{margin-top:var(--s2)}
+@media(max-width:480px){.b{grid-template-columns:72px 1fr 56px}}
+
+/* tables */
+.tw{overflow-x:auto;margin:var(--s2) 0 0}
+table{border-collapse:collapse;width:100%;font-size:15px}
+th{text-align:left;font-weight:600;color:var(--ink);padding:var(--s1) var(--s2) var(--s1) 0;border-bottom:var(--line) solid var(--ink)}
+td{padding:var(--s1) var(--s2) var(--s1) 0;vertical-align:top;border-bottom:1px solid var(--rule)}
+@media(max-width:640px){
+  table,thead,tbody,tr,th,td{display:block}
+  thead{position:absolute;left:-9999px}
+  tr{padding:var(--s1) 0;border-bottom:1px solid var(--rule)}
+  td{border:0;padding:2px 0}
+}
+
+/* lists */
+.two{display:grid;grid-template-columns:1fr 1fr;gap:var(--s4)}
+@media(max-width:640px){.two{grid-template-columns:1fr}}
+.ticks{list-style:none;margin:0;padding:0;display:grid;gap:var(--s1);font-size:16px}
+.ticks li{padding-left:var(--s3);position:relative}
+.ticks li::before{content:"";position:absolute;left:0;top:.5em;width:12px;height:12px;background:var(--teal)}
+.ticks.no li::before{background:var(--red)}
+.notes{list-style:none;margin:0;padding:0;display:grid;gap:var(--s3)}
+.notes li{display:flex;gap:var(--s2);align-items:flex-start;scroll-margin-top:var(--s3)}
+.notes li:target b{background:#ffe27a}
+.k{flex:none;width:32px;height:32px;background:var(--ink);color:#fff;font:600 15px/32px var(--mono);text-align:center}
+.notes p{margin:4px 0;font-size:16px}
+.notes small{font:400 13px/1.4 var(--mono);color:var(--muted);overflow-wrap:anywhere;display:block}
+.notes div{min-width:0}
+
+footer{margin-top:var(--s6);padding:var(--s4) 0;background:var(--band);font-size:15px;color:var(--muted)}
+footer p{margin:0}
+:focus-visible{outline:3px solid var(--blue);outline-offset:2px}
+@media print{.top{background:#fff;color:#000}}
+</style></head><body>
+
+<header class="top">
+<div class="wrap">
+<p class="eyebrow">EECE 635 · Deep Fingerprinting reproduction and open-world study</p>
+<h1>df-open-world, drawn in four zoom levels</h1>
+<p class="lead">This project copies an attack called <b>Deep Fingerprinting</b> (DF). The attacker watches encrypted Tor traffic and guesses which website a person visited. We first test the attack in a friendly setting. Then we test it in a realistic one, and the results get much worse.</p>
+<p class="meta">Map of the repo at commit f50268a. Every box is a real file, command or function. Numbers come from <code>docs/</code> and <code>runs/</code> files.</p>
+<nav class="toc" aria-label="Contents">
+<a href="#words">Words to know</a><a href="#s1">1 Context</a><a href="#s2">2 Containers</a><a href="#s3">3 Components</a><a href="#s4">4 Step by step</a><a href="#s5">5 Results</a><a href="#s6">6 Notes</a>
+</nav>
+</div>
+</header>
+<main class="wrap">
+
+
+<section id="words">
+<h2>Words to know</h2>
+<p class="intro">Read this list once. Each word is explained again where it first matters.</p>
+<dl class="gloss">
+<div><dt>Trace</dt><dd>The record of one page load. It is a row of 5,000 numbers: +1 for a packet going out, −1 for a packet coming in, 0 for padding.</dd></div>
+<div><dt>Monitored site</dt><dd>A site the attacker trained on. Here there are 100.</dd></div>
+<div><dt>Unmonitored site</dt><dd>Any other site. The attacker never saw it in training.</dd></div>
+<div><dt>Closed world</dt><dd>Every test trace comes from a monitored site. The attacker only has to pick which one.</dd></div>
+<div><dt>Open world</dt><dd>The person also visits unmonitored sites. The attacker must first ask: “is this a monitored site at all?”</dd></div>
+<div><dt>Softmax and confidence</dt><dd>The model gives each site a probability. They add up to 1. The biggest one is the model’s <b>confidence</b>.</dd></div>
+<div><dt>Threshold (τ, “tau”)</dt><dd>A cutoff. If the confidence is below τ, we answer “unmonitored”. The code calls this the <b>softmax threshold</b>.</dd></div>
+<div><dt>TPR and FPR</dt><dd><b>TPR</b>: of the monitored visits, the share we flag. <b>FPR</b>: of the unmonitored visits, the share we flag by mistake.</dd></div>
+<div><dt>Precision</dt><dd>Of all the alarms we raise, the share that are right.</dd></div>
+<div><dt>Base rate</dt><dd>How common monitored visits are among all visits. “100:1” means 100 unmonitored visits for every monitored one.</dd></div>
+<div><dt>Train, valid, test</dt><dd>Three piles of traces. The model learns from <b>train</b>. We tune choices on <b>valid</b>. We report the final score on <b>test</b>.</dd></div>
+<div><dt>C4</dt><dd>A way to draw software at four zoom levels: Context, Containers, Components, Code. This page covers the first three, plus data, steps and results.</dd></div>
+</dl>
+
+<h3>How to read the boxes</h3>
+<div class="legend">
+<div class="node k-person"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="8" r="4"/><path d="M4 21c0-4 3.6-7 8-7s8 3 8 7"/></svg><div class="nb"><b>Person</b><span>someone who uses the system</span></div></div><div class="node k-code"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="4" width="18" height="16"/><path d="M7 9l3 3-3 3M13 15h4"/></svg><div class="nb"><b>Our code</b><span>written in this repo</span></div></div><div class="node k-data"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 2h8l5 5v15H6z"/><path d="M14 2v5h5"/></svg><div class="nb"><b>Data or file</b><span>something saved or downloaded</span></div></div><div class="node k-ext"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="10"/><path d="M2 12h20M12 2c3.5 3.2 3.5 16.8 0 20M12 2c-3.5 3.2-3.5 16.8 0 20"/></svg><div class="nb"><b>Outside thing</b><span>not ours, we only use it</span></div></div><div class="node k-warn"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3L2 21h20z"/><path d="M12 10v5M12 18v1"/></svg><div class="nb"><b>Caution</b><span>something not checked</span></div></div>
+</div>
+<p class="cap">A box is a thing. An arrow shows which way information moves, and its label says what happens. Code names in <code>this font</code> are real file names, commands or functions.</p>
+</section>
+
+<section id="s1"><h2><span class="lv">Level 1</span> Context</h2><p class="intro">The big picture. Who uses the project, and what does it depend on?</p>
+<figure class="dg "><h4>Level 1 · The system and its surroundings</h4><div class="flow"><div class="pair"><div class="col"><div class="node k-person"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="8" r="4"/><path d="M4 21c0-4 3.6-7 8-7s8 3 8 7"/></svg><div class="nb"><b>Researcher</b><span>An EECE 635 student. Runs the commands and reads the results.</span></div></div><div class="link"><svg class="ar" viewBox="0 0 16 32" aria-hidden="true"><path d="M8 0v26M2 20l6 8 6-8"/></svg><span class="ll">runs commands</span></div></div><div class="col"><div class="node k-ext"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="10"/><path d="M2 12h20M12 2c3.5 3.2 3.5 16.8 0 20M12 2c-3.5 3.2-3.5 16.8 0 20"/></svg><div class="nb"><b>Dataset host</b><span>A KU Leuven web server. It hosts two data files: 100 monitored sites, and a large pool of unmonitored traces.</span></div></div><div class="link"><svg class="ar" viewBox="0 0 16 32" aria-hidden="true"><path d="M8 0v26M2 20l6 8 6-8"/></svg><span class="ll">downloads files</span></div></div></div><div class="node k-code"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><rect x="6" y="6" width="12" height="12"/><rect x="9" y="9" width="6" height="6"/><path d="M9 2v4M15 2v4M9 18v4M15 18v4M2 9h4M2 15h4M18 9h4M18 15h4"/></svg><div class="nb"><b>df-open-world</b><span>A Python package named df_repro. It trains the DF model, then tests it in an open world.</span></div></div><div class="link"><svg class="ar" viewBox="0 0 16 32" aria-hidden="true"><path d="M8 0v26M2 20l6 8 6-8"/></svg><span class="ll">compares its accuracy with</span></div><div class="node k-ext"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 4h7a2 2 0 0 1 2 2v15a2 2 0 0 0-2-2H3z"/><path d="M21 4h-7a2 2 0 0 0-2 2v15a2 2 0 0 1 2-2h7z"/></svg><div class="nb"><b>DF paper</b><span>Sirinam et al., CCS 2018. It reports 98.3% accuracy on its own data.</span></div></div></div><figcaption>In plain words: a student downloads two data files, runs our code, and compares the accuracy with the DF paper’s 98.3%. <a class="nt" href="#n-A">Note A</a></figcaption></figure>
+<p class="side"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3L2 21h20z"/><path d="M12 10v5M12 18v1"/></svg>DF’s own dataset (95 sites, 1,000 traces each) can no longer be downloaded. We use a public dataset from KU Leuven instead (100 sites, about 2,500 traces each). So our accuracy is only roughly comparable to the paper’s.</p>
+</section>
+<section id="s2"><h2><span class="lv">Level 2</span> Containers</h2><p class="intro">A <b>container</b> here is something you can run, or a place where data is saved. There are five commands. We show them in small groups.</p>
+<figure class="dg "><h4>2a · Step 1: closed-world training</h4><div class="flow"><div class="node k-data"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><ellipse cx="12" cy="5" rx="8" ry="3"/><path d="M4 5v14c0 1.7 3.6 3 8 3s8-1.3 8-3V5"/><path d="M4 12c0 1.7 3.6 3 8 3s8-1.3 8-3"/></svg><div class="nb"><b>Closed-world data file</b><span>100 monitored sites, 249,983 traces, 70.8 MB.</span><code>data/awf/tor_100w_2500tr.npz</code></div></div><div class="link"><svg class="ar" viewBox="0 0 16 32" aria-hidden="true"><path d="M8 0v26M2 20l6 8 6-8"/></svg><span class="ll">reads</span></div><div class="node k-code"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="4" width="18" height="16"/><path d="M7 9l3 3-3 3M13 15h4"/></svg><div class="nb"><b>Step 1: train</b><span>Teaches the model to name the site for each trace. Takes about 75 minutes on a laptop GPU.</span><code>python -m df_repro.train</code></div></div><div class="link"><svg class="ar" viewBox="0 0 16 32" aria-hidden="true"><path d="M8 0v26M2 20l6 8 6-8"/></svg><span class="ll">writes</span></div><div class="node k-data"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 3h12l3 3v15H5z"/><path d="M8 3v6h8V3M8 21v-7h8v7"/></svg><div class="nb"><b>Saved model and its score</b><span>The learned weights (16 MB) and a JSON file of accuracies.</span><code>runs/awf100/df_awf100.pt · metrics.json</code></div></div></div><figcaption>In plain words: read the traces, learn from them, and save the learned model.</figcaption></figure>
+<figure class="dg "><h4>2b · Step 2: open-world evaluation</h4><div class="flow"><div class="pair"><div class="col"><div class="node k-data"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 3h12l3 3v15H5z"/><path d="M8 3v6h8V3M8 21v-7h8v7"/></svg><div class="nb"><b>Saved model</b><span>From step 1.</span><code>df_awf100.pt</code></div></div><div class="link"><svg class="ar" viewBox="0 0 16 32" aria-hidden="true"><path d="M8 0v26M2 20l6 8 6-8"/></svg><span class="ll">reads</span></div></div><div class="col"><div class="node k-data"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><ellipse cx="12" cy="5" rx="8" ry="3"/><path d="M4 5v14c0 1.7 3.6 3 8 3s8-1.3 8-3V5"/><path d="M4 12c0 1.7 3.6 3 8 3s8-1.3 8-3"/></svg><div class="nb"><b>Unmonitored pool</b><span>399,989 traces, 105.7 MB. Needs a slow, compressed read.</span><code>data/awf/tor_open_400000w.npz</code></div></div><div class="link"><svg class="ar" viewBox="0 0 16 32" aria-hidden="true"><path d="M8 0v26M2 20l6 8 6-8"/></svg><span class="ll">reads</span></div></div></div><div class="node k-code"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="4" width="18" height="16"/><path d="M7 9l3 3-3 3M13 15h4"/></svg><div class="nb"><b>Step 2: open-world evaluation</b><span>Also re-reads the closed-world file for the monitored traces. Chooses τ, then measures TPR, FPR and precision.</span><code>python -m df_repro.openworld</code></div></div><div class="link"><svg class="ar" viewBox="0 0 16 32" aria-hidden="true"><path d="M8 0v26M2 20l6 8 6-8"/></svg><span class="ll">writes</span></div><div class="node k-data"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 3v18h18"/><path d="M8 17v-5M13 17V8M18 17V6"/></svg><div class="nb"><b>Result files</b><span>A table, a JSON file and a plot.</span><code>runs/openworld/results.json · table.md · open_world.png</code></div></div><div class="link"><svg class="ar" viewBox="0 0 16 32" aria-hidden="true"><path d="M8 0v26M2 20l6 8 6-8"/></svg><span class="ll">copied by hand</span></div><div class="node k-data"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 2h8l5 5v15H6z"/><path d="M14 2v5h5"/></svg><div class="nb"><b>Committed plot</b><span>The only output that git tracks. It is shown in the docs.</span><code>docs/open-world.png</code></div></div></div><figcaption>In plain words: reuse the saved model, test it on a mix of monitored and unmonitored traces, and save the numbers.</figcaption></figure>
+<figure class="dg "><h4>2c · Helper commands</h4><div class="flow"><div class="trio"><div class="node k-code"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="4" width="18" height="16"/><path d="M7 9l3 3-3 3M13 15h4"/></svg><div class="nb"><b>data</b><span>Prints dataset statistics and a checksum.</span><code>python -m df_repro.data</code></div></div><div class="node k-code"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 3h6M10 3v6L4 20h16l-6-11V3"/></svg><div class="nb"><b>synthetic</b><span>Writes fake traces so you can try the code without real data.</span><code>python -m df_repro.synthetic</code></div></div><div class="node k-code"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 12l5 5 11-11"/></svg><div class="nb"><b>pytest</b><span>Runs 9 small tests on fake data. All pass.</span><code>uv run pytest</code></div></div></div></div><figcaption>In plain words: three small tools for checking data, making fake data, and testing the code. Fake data gives meaningless accuracy.</figcaption></figure>
+<h3>2d · Where every file lives</h3>
+<p class="intro">“Gitignored” means git does not save the file, so a fresh copy of the repo does not have it.</p>
+<div class="tw"><table>
+<thead><tr><th>File</th><th>Made by</th><th>Used by</th><th>In git?</th></tr></thead><tbody>
+<tr><td><code>data/awf/tor_100w_2500tr.npz</code></td><td>You, with <code>curl</code></td><td>train, openworld, data</td><td>No</td></tr>
+<tr><td><code>data/awf/tor_open_400000w.npz</code></td><td>You, with <code>curl</code></td><td>openworld</td><td>No</td></tr>
+<tr><td><code>data/synthetic*.npz</code> (fake)</td><td>synthetic</td><td>smoke runs</td><td>No</td></tr>
+<tr><td><code>runs/awf100/df_awf100.pt</code></td><td>train</td><td>openworld</td><td>No</td></tr>
+<tr><td><code>runs/awf100/metrics.json</code></td><td>train</td><td>you (the docs quote it)</td><td>No</td></tr>
+<tr><td><code>runs/awf100/train.log</code></td><td>no code writes it</td><td>you</td><td>No</td></tr>
+<tr><td><code>runs/openworld/*</code> (3 files)</td><td>openworld</td><td>you</td><td>No</td></tr>
+<tr><td><code>docs/open-world.png</code></td><td>you, by copying</td><td>docs/open-world.md</td><td>Yes</td></tr>
+<tr><td><code>pyproject.toml</code>, <code>uv.lock</code>, <code>docs/*.md</code></td><td>you, by hand</td><td>everyone</td><td>Yes</td></tr>
+</tbody></table></div>
+<p class="cap">In plain words: only code, docs and one plot are saved in git. The data, weights and results exist only on the machine that made them, so you must re-run train and openworld to get them back. Terminal output is never saved by the code. <a class="nt" href="#n-Q">Note Q</a></p>
+
+</section>
+<section id="s3"><h2><span class="lv">Level 3</span> Components</h2><p class="intro">Zoom into the code. Each box is a Python file or function, written as <code>file:function</code>.</p>
+<figure class="dg "><h4>3a · Loading and splitting the monitored data (data.py)</h4><div class="flow"><div class="strip" aria-label="A trace is a row of numbers"><i class="o">+1</i><i class="i">−1</i><i class="i">−1</i><i class="i">−1</i><i class="o">+1</i><i class="i">−1</i><i class="i">−1</i><i class="p">0</i><i class="p">0</i><i class="p">0</i><em>… 5,000 cells</em></div><div class="link"><svg class="ar" viewBox="0 0 16 32" aria-hidden="true"><path d="M8 0v26M2 20l6 8 6-8"/></svg></div><div class="node k-code"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="4" width="18" height="16"/><path d="M7 9l3 3-3 3M13 15h4"/></svg><div class="nb"><b>data.py:load_npz</b><span>Reads the file in chunks. Cuts or pads every trace to 5,000 cells and keeps only the sign. Reads site names with a safe unpickler.</span></div></div><div class="link"><svg class="ar" viewBox="0 0 16 32" aria-hidden="true"><path d="M8 0v26M2 20l6 8 6-8"/></svg><span class="ll">gives X (traces) and y (site numbers 0 to 99)</span></div><div class="node k-code"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3l9 5-9 5-9-5z"/><path d="M3 13l9 5 9-5"/></svg><div class="nb"><b>data.py:stratified_split</b><span>For each site: shuffle with seed 0, then cut 80% / 10% / 10%.</span></div></div><div class="link"><svg class="ar" viewBox="0 0 16 32" aria-hidden="true"><path d="M8 0v26M2 20l6 8 6-8"/></svg></div><div class="trio"><div class="node k-data"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3l9 5-9 5-9-5z"/><path d="M3 13l9 5 9-5"/></svg><div class="nb"><b>train</b><span>199,983 traces</span></div></div><div class="node k-data"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3l9 5-9 5-9-5z"/><path d="M3 13l9 5 9-5"/></svg><div class="nb"><b>valid</b><span>25,000 traces</span></div></div><div class="node k-data"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3l9 5-9 5-9-5z"/><path d="M3 13l9 5 9-5"/></svg><div class="nb"><b>test</b><span>25,000 traces</span></div></div></div></div><figcaption>In plain words: turn each page load into 5,000 numbers, then deal them into three piles, with the same share of every site in each pile. <a class="nt" href="#n-C">Note C</a> <a class="nt" href="#n-E">Note E</a> <a class="nt" href="#n-F">Note F</a></figcaption></figure>
+<figure class="dg "><h4>3b · Loading the unmonitored pool (data.py)</h4><div class="flow"><div class="node k-data"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><ellipse cx="12" cy="5" rx="8" ry="3"/><path d="M4 5v14c0 1.7 3.6 3 8 3s8-1.3 8-3V5"/><path d="M4 12c0 1.7 3.6 3 8 3s8-1.3 8-3"/></svg><div class="nb"><b>Unmonitored pool file</b><span>399,989 traces.</span><code>tor_open_400000w.npz</code></div></div><div class="link"><svg class="ar" viewBox="0 0 16 32" aria-hidden="true"><path d="M8 0v26M2 20l6 8 6-8"/></svg><span class="ll">reads</span></div><div class="node k-code"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="4" width="18" height="16"/><path d="M7 9l3 3-3 3M13 15h4"/></svg><div class="nb"><b>data.py:load_unmonitored</b><span>Takes a random 100,000 traces (seed 0). Gives them all the label −1, which means “unmonitored”. Never reads the file’s own labels.</span></div></div><div class="link"><svg class="ar" viewBox="0 0 16 32" aria-hidden="true"><path d="M8 0v26M2 20l6 8 6-8"/></svg><span class="ll">100,000 traces</span></div><div class="node k-code"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3l9 5-9 5-9-5z"/><path d="M3 13l9 5 9-5"/></svg><div class="nb"><b>data.py:split_unmonitored</b><span>Deals 20% to valid and 80% to test.</span></div></div><div class="link"><svg class="ar" viewBox="0 0 16 32" aria-hidden="true"><path d="M8 0v26M2 20l6 8 6-8"/></svg></div><div class="pair"><div class="node k-data"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3l9 5-9 5-9-5z"/><path d="M3 13l9 5 9-5"/></svg><div class="nb"><b>Pool valid</b><span>20,000 traces. Used only to choose τ.</span></div></div><div class="node k-data"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3l9 5-9 5-9-5z"/><path d="M3 13l9 5 9-5"/></svg><div class="nb"><b>Pool test</b><span>80,000 traces. Used only to report results.</span></div></div></div></div><figcaption>In plain words: grab a random sample of unmonitored traces and split it into a tuning pile and a reporting pile. <a class="nt" href="#n-L">Note L</a> <a class="nt" href="#n-M">Note M</a></figcaption></figure>
+<h3>3c · The DF model (model.py)</h3><p class="intro">The model is a <b>convolutional neural network</b>. It is a program that learns patterns from examples. A <b>block</b> has two convolutions followed by pooling. A <b>convolution</b> slides a small window along the trace to spot a pattern. <b>Pooling</b> shrinks the trace by keeping the strongest signal. <b>Dropout</b> switches random features off while training, so the model does not just memorise.</p>
+<figure class="dg "><h4>3c-i · Part 1: the pattern finder</h4><div class="flow"><div class="node k-data"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 2h8l5 5v15H6z"/><path d="M14 2v5h5"/></svg><div class="nb"><b>Input trace</b><span>1 channel × 5,000 cells</span></div></div><div class="link"><svg class="ar" viewBox="0 0 16 32" aria-hidden="true"><path d="M8 0v26M2 20l6 8 6-8"/></svg></div><div class="node k-code"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><rect x="6" y="6" width="12" height="12"/><rect x="9" y="9" width="6" height="6"/><path d="M9 2v4M15 2v4M9 18v4M15 18v4M2 9h4M2 15h4M18 9h4M18 15h4"/></svg><div class="nb"><b>Block 1: 32 filters</b><span>Length 5,000 → 1,250. Activation: ELU.</span></div></div><div class="link"><svg class="ar" viewBox="0 0 16 32" aria-hidden="true"><path d="M8 0v26M2 20l6 8 6-8"/></svg></div><div class="node k-code"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><rect x="6" y="6" width="12" height="12"/><rect x="9" y="9" width="6" height="6"/><path d="M9 2v4M15 2v4M9 18v4M15 18v4M2 9h4M2 15h4M18 9h4M18 15h4"/></svg><div class="nb"><b>Block 2: 64 filters</b><span>Length 1,250 → 313. Activation: ReLU.</span></div></div><div class="link"><svg class="ar" viewBox="0 0 16 32" aria-hidden="true"><path d="M8 0v26M2 20l6 8 6-8"/></svg></div><div class="node k-code"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><rect x="6" y="6" width="12" height="12"/><rect x="9" y="9" width="6" height="6"/><path d="M9 2v4M15 2v4M9 18v4M15 18v4M2 9h4M2 15h4M18 9h4M18 15h4"/></svg><div class="nb"><b>Block 3: 128 filters</b><span>Length 313 → 79. Activation: ReLU.</span></div></div><div class="link"><svg class="ar" viewBox="0 0 16 32" aria-hidden="true"><path d="M8 0v26M2 20l6 8 6-8"/></svg></div><div class="node k-code"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><rect x="6" y="6" width="12" height="12"/><rect x="9" y="9" width="6" height="6"/><path d="M9 2v4M15 2v4M9 18v4M15 18v4M2 9h4M2 15h4M18 9h4M18 15h4"/></svg><div class="nb"><b>Block 4: 256 filters</b><span>Length 79 → 20. Activation: ReLU.</span></div></div></div><figcaption>In plain words: four blocks. Each one makes the trace about 4 times shorter and looks for bigger patterns. <a class="nt" href="#n-G">Note G</a></figcaption></figure>
+<figure class="dg "><h4>3c-ii · Part 2: the decider</h4><div class="flow"><div class="node k-code"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3l9 5-9 5-9-5z"/><path d="M3 13l9 5 9-5"/></svg><div class="nb"><b>Flatten</b><span>256 channels × 20 positions = 5,120 numbers.</span></div></div><div class="link"><svg class="ar" viewBox="0 0 16 32" aria-hidden="true"><path d="M8 0v26M2 20l6 8 6-8"/></svg></div><div class="node k-code"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><rect x="6" y="6" width="12" height="12"/><rect x="9" y="9" width="6" height="6"/><path d="M9 2v4M15 2v4M9 18v4M15 18v4M2 9h4M2 15h4M18 9h4M18 15h4"/></svg><div class="nb"><b>Fully connected layer 1</b><span>5,120 → 512. Dropout 0.7.</span></div></div><div class="link"><svg class="ar" viewBox="0 0 16 32" aria-hidden="true"><path d="M8 0v26M2 20l6 8 6-8"/></svg></div><div class="node k-code"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><rect x="6" y="6" width="12" height="12"/><rect x="9" y="9" width="6" height="6"/><path d="M9 2v4M15 2v4M9 18v4M15 18v4M2 9h4M2 15h4M18 9h4M18 15h4"/></svg><div class="nb"><b>Fully connected layer 2</b><span>512 → 512. Dropout 0.5.</span></div></div><div class="link"><svg class="ar" viewBox="0 0 16 32" aria-hidden="true"><path d="M8 0v26M2 20l6 8 6-8"/></svg></div><div class="node k-code"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><rect x="6" y="6" width="12" height="12"/><rect x="9" y="9" width="6" height="6"/><path d="M9 2v4M15 2v4M9 18v4M15 18v4M2 9h4M2 15h4M18 9h4M18 15h4"/></svg><div class="nb"><b>Output layer</b><span>512 → 100 scores, one per monitored site. Softmax turns them into probabilities.</span></div></div><div class="link"><svg class="ar" viewBox="0 0 16 32" aria-hidden="true"><path d="M8 0v26M2 20l6 8 6-8"/></svg><span class="ll">answer</span></div><div class="node k-data"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 12l5 5 11-11"/></svg><div class="nb"><b>Site guess and confidence</b><span>The highest probability is the guess. It is also the confidence.</span></div></div></div><figcaption>In plain words: squash everything into one list of numbers, mix it through two layers, and output one score per site. The model has about 3.98 million adjustable numbers.</figcaption></figure>
+<figure class="dg "><h4>3d · Closed-world training (train.py)</h4><div class="flow"><div class="node k-code"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="4" width="18" height="16"/><path d="M7 9l3 3-3 3M13 15h4"/></svg><div class="nb"><b>train.py:main, setup</b><span>Seed 0. Load the three piles. Build the model. Use the Adamax optimiser, learning rate 0.002.</span></div></div><div class="link"><svg class="ar" viewBox="0 0 16 32" aria-hidden="true"><path d="M8 0v26M2 20l6 8 6-8"/></svg></div><div class="node k-code"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 21v-7M4 10V3M12 21v-9M12 8V3M20 21v-5M20 12V3M1 14h6M9 8h6M17 16h6"/></svg><div class="nb"><b>Repeat 30 times (epochs)</b><span>Shuffle the train pile. Take batches of 128 traces. After each batch, adjust the model. At the end of the epoch, score it on the valid pile and log that.</span><code>train.py:train_step · evaluate</code></div></div><div class="link"><svg class="ar" viewBox="0 0 16 32" aria-hidden="true"><path d="M8 0v26M2 20l6 8 6-8"/></svg><span class="ll">after epoch 30</span></div><div class="node k-code"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 12l5 5 11-11"/></svg><div class="nb"><b>Score on the test pile, once</b><span>Uses the final weights. No picking of a best epoch.</span><code>train.py:evaluate</code></div></div><div class="link"><svg class="ar" viewBox="0 0 16 32" aria-hidden="true"><path d="M8 0v26M2 20l6 8 6-8"/></svg><span class="ll">writes</span></div><div class="pair"><div class="col"><div class="node k-data"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 3h12l3 3v15H5z"/><path d="M8 3v6h8V3M8 21v-7h8v7"/></svg><div class="nb"><b>df_awf100.pt</b><span>The learned weights.</span></div></div></div><div class="col"><div class="node k-data"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 3h12l3 3v15H5z"/><path d="M8 3v6h8V3M8 21v-7h8v7"/></svg><div class="nb"><b>metrics.json</b><span>Accuracies, loss and the settings used.</span></div></div></div></div></div><figcaption>In plain words: learn for 30 rounds, check progress on the valid pile, and look at the test pile only once at the end. <a class="nt" href="#n-D">Note D</a></figcaption></figure>
+<div class="stat"><div class="big">99.58%</div><p><b>Closed-world test accuracy:</b> 24,895 of 25,000 traces. The DF paper reports 98.3% on a different dataset, so this is not a claim that we beat the paper. <a class="nt" href="#n-B">Note B</a></p></div>
+<figure class="dg "><h4>3e-i · Scoring every trace (openworld.py)</h4><div class="flow"><div class="pair"><div class="node k-data"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 3h12l3 3v15H5z"/><path d="M8 3v6h8V3M8 21v-7h8v7"/></svg><div class="nb"><b>Saved model</b><span>From step 1.</span></div></div><div class="node k-data"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3l9 5-9 5-9-5z"/><path d="M3 13l9 5 9-5"/></svg><div class="nb"><b>Four trace sets</b><span>Monitored valid 25,000 · monitored test 25,000 · pool valid 20,000 · pool test 80,000.</span></div></div></div><div class="link"><svg class="ar" viewBox="0 0 16 32" aria-hidden="true"><path d="M8 0v26M2 20l6 8 6-8"/></svg><span class="ll">fed into</span></div><div class="node k-code"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="4" width="18" height="16"/><path d="M7 9l3 3-3 3M13 15h4"/></svg><div class="nb"><b>openworld.py:softmax_scores</b><span>For each trace, turns the model’s output into probabilities. Keeps the biggest probability (conf) and its site (pred).</span></div></div><div class="link"><svg class="ar" viewBox="0 0 16 32" aria-hidden="true"><path d="M8 0v26M2 20l6 8 6-8"/></svg></div><div class="node k-data"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 12l5 5 11-11"/></svg><div class="nb"><b>conf and pred</b><span>One confidence and one guessed site per trace.</span></div></div></div><figcaption>In plain words: ask the model about every trace and write down how sure it is.</figcaption></figure>
+<figure class="dg "><h4>3e-ii · The decision rule</h4><div class="flow"><div class="rule"><div class="rl"><span class="r1">conf &lt; τ</span><b>Answer “unmonitored”</b><span>The model is not sure enough.</span></div><div class="rl"><span class="r2">conf ≥ τ</span><b>Answer with the top site</b><span>The model is sure enough.</span></div></div><div class="scale"><span class="s0">τ = 0</span><span class="s1">τ close to 1</span></div><p class="small">τ = 0 never says “unmonitored”. That is just the closed-world model. A higher τ gives fewer false alarms but also misses more real visits. The model is not retrained for this rule. <code>openworld.py:decide</code> <a class="nt" href="#n-H">Note H</a></p></div><figcaption>In plain words: if the model is not confident, say “not one of my sites”.</figcaption></figure>
+<figure class="dg "><h4>3e-iii · Choosing the threshold τ</h4><div class="flow"><div class="node k-data"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3l9 5-9 5-9-5z"/><path d="M3 13l9 5 9-5"/></svg><div class="nb"><b>Pool valid scores</b><span>20,000 unmonitored traces. Test data is never touched.</span></div></div><div class="link"><svg class="ar" viewBox="0 0 16 32" aria-hidden="true"><path d="M8 0v26M2 20l6 8 6-8"/></svg><span class="ll">try each τ from low to high</span></div><div class="node k-code"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 21v-7M4 10V3M12 21v-9M12 8V3M20 21v-5M20 12V3M1 14h6M9 8h6M17 16h6"/></svg><div class="nb"><b>openworld.py:pick_tau</b><span>Pick the smallest τ whose false-alarm rate (FPR) on this pile is 1% or less.</span></div></div><div class="link"><svg class="ar" viewBox="0 0 16 32" aria-hidden="true"><path d="M8 0v26M2 20l6 8 6-8"/></svg><span class="ll">result</span></div><div class="node k-data"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 12l5 5 11-11"/></svg><div class="nb"><b>τ* = 0.9999993</b><span>The exact value is 0.9999992847. It is almost 1, because the model is very sure about many traces it never saw.</span></div></div></div><figcaption>In plain words: find the lowest bar that keeps false alarms near 1%, using the tuning pile only. The test pile later gave 1.06%, a little above the target. <a class="nt" href="#n-I">Note I</a> <a class="nt" href="#n-J">Note J</a></figcaption></figure>
+<figure class="dg "><h4>3e-iv · Counting right and wrong alarms</h4><div class="flow"><div class="grid22" role="table">
+<div class="gh"></div><div class="gh">Flagged as monitored</div><div class="gh">Flagged as unmonitored</div>
+<div class="gr">Monitored visits<br><span>25,000 test traces</span></div><div class="gc tp"><b>TP</b>conf ≥ τ</div><div class="gc fn"><b>FN</b>conf &lt; τ</div>
+<div class="gr">Unmonitored visits<br><span>80,000 test traces</span></div><div class="gc fp"><b>FP</b>conf ≥ τ</div><div class="gc tn"><b>TN</b>the rest</div>
+</div>
+<ul class="forms">
+<li><b>TPR</b> = TP ÷ (TP + FN)</li>
+<li><b>FPR</b> = FP ÷ (FP + TN)</li>
+<li><b>Precision at ratio r</b> = TPR ÷ (TPR + r × FPR)</li>
+<li><b>Site recall</b> = flagged <em>and</em> right site ÷ all monitored. This is stricter than TPR.</li>
+</ul></div><figcaption>In plain words: sort every test trace into one of four boxes, then turn the counts into rates. Precision is worked out by reweighting, not by building a test set with that mix. <a class="nt" href="#n-K">Note K</a></figcaption></figure>
+<h3>What each number means exactly</h3>
+<div class="tw"><table>
+<thead><tr><th>Number</th><th>Top ÷ bottom</th><th>Saved in</th></tr></thead><tbody>
+<tr><td>Closed-world accuracy</td><td>correct guesses ÷ 25,000 test traces</td><td><code>metrics.json</code></td></tr>
+<tr><td>TPR</td><td>monitored traces with conf ≥ τ ÷ 25,000</td><td><code>results.json</code>, <code>table.md</code></td></tr>
+<tr><td>FPR</td><td>unmonitored traces with conf ≥ τ ÷ 80,000</td><td><code>results.json</code>, <code>table.md</code></td></tr>
+<tr><td>Site recall</td><td>flagged with the right site ÷ 25,000</td><td><code>results.json</code></td></tr>
+<tr><td>Precision at r</td><td>TPR ÷ (TPR + r × FPR), r = 1, 10, 100, 1000</td><td><code>results.json</code>, plot</td></tr>
+<tr><td>τ*</td><td>smallest τ with FPR ≤ 1% on pool valid</td><td><code>results.json</code></td></tr>
+<tr><td>Uncertainty</td><td>not computed by any script. One seed only.</td><td>docs only</td></tr>
+</tbody></table></div>
+<figure class="dg "><h4>3f · Trying the code on fake data</h4><div class="flow"><div class="node k-code"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 3h6M10 3v6L4 20h16l-6-11V3"/></svg><div class="nb"><b>synthetic.py</b><span>Writes fake traces: 100 fake sites, plus an optional fake unmonitored pool.</span><code>python -m df_repro.synthetic</code></div></div><div class="link"><svg class="ar" viewBox="0 0 16 32" aria-hidden="true"><path d="M8 0v26M2 20l6 8 6-8"/></svg><span class="ll">writes</span></div><div class="node k-data"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 2h8l5 5v15H6z"/><path d="M14 2v5h5"/></svg><div class="nb"><b>data/synthetic.npz</b><span>Fake data. Any accuracy on it means nothing.</span></div></div><div class="link"><svg class="ar" viewBox="0 0 16 32" aria-hidden="true"><path d="M8 0v26M2 20l6 8 6-8"/></svg><span class="ll">used by</span></div><div class="node k-code"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="4" width="18" height="16"/><path d="M7 9l3 3-3 3M13 15h4"/></svg><div class="nb"><b>Smoke runs of train and openworld</b><span>Tiny, quick runs on CPU, only to see that the code runs.</span></div></div><div class="link"><svg class="ar" viewBox="0 0 16 32" aria-hidden="true"><path d="M8 0v26M2 20l6 8 6-8"/></svg><span class="ll">careful</span></div><div class="node k-warn"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3L2 21h20z"/><path d="M12 10v5M12 18v1"/></svg><div class="nb"><b>Overwrite risk</b><span>train writes to runs/awf100 unless you pass --out-dir. A smoke run without it would replace the real weights and metrics. The README command now passes --out-dir runs/smoke.</span><code>train.py:47</code></div></div></div><figcaption>In plain words: you can test the whole pipeline without the real files, as long as you do not overwrite the real results. <a class="nt" href="#n-O">Note O</a></figcaption></figure>
+<h3>What the 9 tests check</h3>
+<div class="two">
+<div><h5>Checked by a test</h5><ul class="ticks">
+<li>The loader gives the right shapes and an 80/10/10 split.</li>
+<li>The model runs forward, and one training step lowers the loss.</li>
+<li>The decision rule, counts, rates and precision match hand-worked examples.</li>
+<li>τ = 0 behaves like the closed-world model.</li>
+<li><code>pick_tau</code> meets its FPR target.</li>
+<li>The pool loader and splitter work on fake data.</li>
+<li>The exact τ is the one evaluated and printed.</li>
+</ul></div>
+<div><h5>Not checked by any test</h5><ul class="ticks no">
+<li>Training quality, or accuracy on real data.</li>
+<li>Loading the real files.</li>
+<li>The two <code>main()</code> functions, the plot and the dataset statistics.</li>
+</ul></div>
+</div>
+<p class="cap">In plain words: the tests prove the arithmetic and shapes are right, not that the model is good. <a class="nt" href="#n-P">Note P</a></p>
+</section>
+<section id="s4"><h2><span class="lv">Step by step</span> From download to the final number</h2><p class="intro">Follow the numbers 1 to 11. This is the whole project in order.</p><figure class="dg"><h4>The 11 steps</h4><div class="steps">
+<h5>Stage 1 · closed world</h5><ol class="st">
+<li value="1"><span class="num">1</span><div><code>load_npz</code><span>Read the monitored file and fix every trace to 5,000 cells.</span></div></li>
+<li value="2"><span class="num">2</span><div><code>stratified_split</code><span>Deal the traces into train, valid and test (80/10/10, seed 0).</span></div></li>
+<li value="3"><span class="num">3</span><div><code>train</code><span>Learn for 30 epochs.</span></div></li>
+<li value="4"><span class="num">4</span><div><code>evaluate</code><span>Score the test pile once: 99.58%.</span></div></li>
+</ol>
+<h5>Stage 2 · open world: pool and scores</h5><ol class="st">
+<li value="5"><span class="num">5</span><div><code>load_unmonitored</code><span>Sample 100,000 unmonitored traces.</span></div></li>
+<li value="6"><span class="num">6</span><div><code>split_unmonitored</code><span>Split them 20,000 valid and 80,000 test.</span></div></li>
+<li value="7"><span class="num">7</span><div><code>softmax_scores</code><span>Ask the model how sure it is about every trace.</span></div></li>
+</ol>
+<h5>Stage 2 · threshold and metrics</h5><ol class="st">
+<li value="8"><span class="num">8</span><div><code>pick_tau</code><span>Choose τ* on the valid piles only.</span></div></li>
+<li value="9"><span class="num">9</span><div><code>evaluate_open</code><span>At τ*, count TP, FN, FP, TN and work out TPR and FPR on the test piles.</span></div></li>
+<li value="10"><span class="num">10</span><div><code>precision_at_ratio</code><span>Turn TPR and FPR into precision for 1:1, 10:1, 100:1 and 1000:1.</span></div></li>
+<li value="11"><span class="num">11</span><div><code>main</code><span>Write the result files and print the table.</span></div></li>
+</ol>
+</div><figcaption>In plain words: train a model on known sites, then test whether it can also reject sites it has never seen. <a class="nt" href="#n-H">Note H</a></figcaption></figure></section>
+<section id="s5"><h2><span class="lv">Results</span> The closed-world score does not carry over</h2>
+<p class="intro">The same model scores 99.58% when every visit is to a monitored site. Next it faces realistic traffic, where most visits are to unmonitored sites.</p>
+<div class="stats">
+<div class="stat"><div class="big">99.58%</div><p>closed-world accuracy</p></div>
+<div class="stat"><div class="big">92.8%</div><p>TPR at τ* (monitored visits flagged)</p></div>
+<div class="stat"><div class="big">1.06%</div><p>FPR at τ* (unmonitored visits flagged)</p></div>
+</div>
+<figure class="dg"><h4>Precision by base rate</h4>
+<p class="small">Higher is better. Each group is one base rate: unmonitored visits per monitored visit. τ* = 0.9999993.</p>
+<div class="bars"><div class="bg"><div class="bl">1:1</div><div class="b"><span class="bn">τ = 0</span><span class="bt"><i class="t0" style="width:50%"></i></span><span class="bv">50%</span></div><div class="b"><span class="bn">τ = 0.99</span><span class="bt"><i class="t1" style="width:82%"></i></span><span class="bv">82%</span></div><div class="b"><span class="bn">τ*</span><span class="bt"><i class="t2" style="width:98.9%"></i></span><span class="bv">98.9%</span></div></div><div class="bg"><div class="bl">10:1</div><div class="b"><span class="bn">τ = 0</span><span class="bt"><i class="t0" style="width:9.1%"></i></span><span class="bv">9.1%</span></div><div class="b"><span class="bn">τ = 0.99</span><span class="bt"><i class="t1" style="width:31.3%"></i></span><span class="bv">31.3%</span></div><div class="b"><span class="bn">τ*</span><span class="bt"><i class="t2" style="width:89.8%"></i></span><span class="bv">89.8%</span></div></div><div class="bg"><div class="bl">100:1</div><div class="b"><span class="bn">τ = 0</span><span class="bt"><i class="t0" style="width:1%"></i></span><span class="bv">1%</span></div><div class="b"><span class="bn">τ = 0.99</span><span class="bt"><i class="t1" style="width:4.4%"></i></span><span class="bv">4.4%</span></div><div class="b"><span class="bn">τ*</span><span class="bt"><i class="t2" style="width:46.8%"></i></span><span class="bv">46.8%</span></div></div><div class="bg"><div class="bl">1000:1</div><div class="b"><span class="bn">τ = 0</span><span class="bt"><i class="t0" style="width:0.1%"></i></span><span class="bv">0.1%</span></div><div class="b"><span class="bn">τ = 0.99</span><span class="bt"><i class="t1" style="width:0.5%"></i></span><span class="bv">0.5%</span></div><div class="b"><span class="bn">τ*</span><span class="bt"><i class="t2" style="width:8.1%"></i></span><span class="bv">8.1%</span></div></div></div>
+<figcaption>In plain words: when monitored visits are rare, most alarms are false. At 100:1 fewer than half the alarms are right. At 1000:1 only about 1 in 12 is. <a class="nt" href="#n-K">Note K</a></figcaption></figure>
+<h3>Why precision falls</h3>
+<p class="intro">The rates TPR and FPR stay fixed. What changes is how many unmonitored visits there are. At τ*, per monitored visit:</p>
+<div class="tw"><table>
+<thead><tr><th>Base rate</th><th>Real alarms (TPR)</th><th>False alarms (r × FPR)</th><th>Precision</th></tr></thead><tbody>
+<tr><td>1:1</td><td>0.93</td><td>0.01</td><td>98.9%</td></tr>
+<tr><td>10:1</td><td>0.93</td><td>0.11</td><td>89.8%</td></tr>
+<tr><td>100:1</td><td>0.93</td><td>1.06</td><td>46.8%</td></tr>
+<tr><td>1000:1</td><td>0.93</td><td>10.6</td><td>8.1%</td></tr>
+</tbody></table></div>
+<p class="cap">In plain words: the per-trace error rate never changed, but more unmonitored traffic means more false alarms to wade through.</p>
+</section>
+<section id="s6"><h2><span class="lv">Notes</span> Things to know before you present</h2><p class="intro">The lettered links in the captions above jump here. Each note is checked against the code or docs.</p>
+<h3>Data and split</h3><ul class="notes"><li id="n-A"><span class="k">A</span><div><b>The dataset was swapped</b><p>DF’s own data is gone (dead links). We use the AWF dataset: 100 sites with about 2,500 traces each. Accuracy is only roughly comparable to 98.3%.</p><small>README.md · docs/df-notes.md §1</small></div></li><li id="n-C"><span class="k">C</span><div><b>Train and test come from one shuffled pool</b><p>The split is 8:1:1 per site, seed 0. Near-duplicate loads of one page can land in both train and test.</p><small>data.py:stratified_split · docs/results.md</small></div></li><li id="n-E"><span class="k">E</span><div><b>Only direction is kept, up to 5,000 cells</b><p>Each cell is +1 or −1, zero-padded or cut. About 26% of traces fill all 5,000 cells. The padding lets the model guess how long a trace is.</p><small>data.py:fix_length · docs/df-notes.md §2</small></div></li><li id="n-F"><span class="k">F</span><div><b>The label file is read safely</b><p>Site names are stored as a pickled array from the internet. A whitelist unpickler reads it, never <code>allow_pickle=True</code>.</p><small>data.py:_SafeUnpickler</small></div></li><li id="n-L"><span class="k">L</span><div><b>Pool overlap is unchecked</b><p>We never read the pool’s labels. We do not know if some pool sites are among the 100 monitored ones. Overlap would make FPR look worse than it is.</p><small>data.py:load_unmonitored · docs/open-world.md §5, §7</small></div></li></ul>
+<h3>Model and training</h3><ul class="notes"><li id="n-G"><span class="k">G</span><div><b>Choices where the paper is silent</b><p>Pool stride 4, “same” padding, Keras-style BatchNorm settings and Glorot initial weights are our choices. They reproduce the paper’s layer sizes (5000 down to 20).</p><small>docs/df-notes.md §6 · model.py</small></div></li><li id="n-D"><span class="k">D</span><div><b>Final weights, test used once</b><p>We keep the epoch-30 weights and never pick a best epoch. Valid is only logged. Test is scored once.</p><small>train.py · docs/df-notes.md §6</small></div></li><li id="n-B"><span class="k">B</span><div><b>99.58% does not mean “we beat the paper”</b><p>It is higher, but we did not test why. Possible reasons: 2,000 training traces per site instead of 800, a different crawl, and a shuffled split.</p><small>docs/results.md</small></div></li></ul>
+<h3>Open-world evaluation</h3><ul class="notes"><li id="n-H"><span class="k">H</span><div><b>No retraining, no extra “unmonitored” class</b><p>We reuse the closed-world model and add a confidence threshold. DF’s other variant, which trains with an extra unmonitored class, is not built.</p><small>docs/open-world.md §3, §7</small></div></li><li id="n-I"><span class="k">I</span><div><b>τ is chosen on valid data</b><p>The smallest τ with FPR ≤ 1% on 20,000 pool-valid traces was 0.9999993. On test the FPR was 1.06%, slightly above the target.</p><small>openworld.py:pick_tau · results.json</small></div></li><li id="n-J"><span class="k">J</span><div><b>The exact τ is used in the results</b><p>An earlier run used the rounded 0.999999 and gave TPR 93.6% and FPR 1.15%. The fixed run, at the exact τ*, gives 92.8% and 1.06%.</p><small>openworld.py · results.json</small></div></li><li id="n-K"><span class="k">K</span><div><b>Precision is reweighted</b><p>The 10:1 to 1000:1 values come from one TPR and one FPR. No mixed test set was built. At 1000:1 the result rests on about 844 false alarms (about ±0.5 points).</p><small>docs/open-world.md §4, §7</small></div></li><li id="n-M"><span class="k">M</span><div><b>One seed, 100,000 of 399,989 pool traces</b><p>The pool sample and split use seed 0. We did not measure how much results change between seeds.</p><small>docs/results.md · docs/open-world.md §7</small></div></li></ul>
+<h3>Operations and docs</h3><ul class="notes"><li id="n-O"><span class="k">O</span><div><b>A smoke run can overwrite real results</b><p><code>--out-dir</code> defaults to <code>runs/awf100</code>. The README smoke command passes <code>--out-dir runs/smoke</code>, which is safe. Leaving it out would replace the real weights and metrics.</p><small>train.py:47 · README.md</small></div></li><li id="n-P"><span class="k">P</span><div><b>Tests check shapes and arithmetic</b><p>9 tests pass on tiny fake data. None covers training quality, the real files, the plot, or either <code>main()</code>.</p><small>tests/ · pytest: 9 passed</small></div></li><li id="n-Q"><span class="k">Q</span><div><b>The docs lag a little, and results are local</b><p><code>docs/open-world.md</code> §7 says the plot still shows the rounded-τ run, but the latest commit regenerated it at the exact τ*. Weights and results are gitignored, so a fresh clone must re-run both steps.</p><small>docs/open-world.md §7 · commit f50268a</small></div></li></ul>
+</section></main>
+<footer><div class="wrap"><p>Built from <code>README.md</code>, <code>docs/*.md</code>, <code>src/df_repro/*.py</code> and <code>tests/*.py</code>. Result numbers: <code>docs/results.md</code>, <code>docs/open-world.md</code> §7, <code>runs/awf100/metrics.json</code>, <code>runs/openworld/results.json</code>.</p></div></footer>
+</body></html>
