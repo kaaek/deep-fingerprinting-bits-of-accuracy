@@ -15,10 +15,11 @@ then `docs/results.md` (our numbers).
 ## Layout
 
 ```
-src/df_repro/data.py       load the .npz, fixed-seed stratified 8:1:1 split, dataset stats
+src/df_repro/data.py       load the .npz, seeded stratified 8:1:1 split, dataset stats
 src/df_repro/model.py      the DF CNN (paper Appendix A, Table 1)
 src/df_repro/train.py      training loop, test evaluation, saves weights + metrics.json
 src/df_repro/synthetic.py  SYNTHETIC stand-in data for tests/smoke runs (not real traces)
+src/df_repro/aggregate.py  mean/std over seeds of the per-seed metrics
 src/df_repro/openworld.py  open-world evaluation: softmax threshold, TPR/FPR, precision per base rate
 tests/test_df.py           loader shape test + one-batch forward/train-step smoke test
 tests/test_openworld.py    metric arithmetic on a hand-computed example, unmonitored loader
@@ -95,7 +96,7 @@ Read `docs/open-world.md`. It needs the closed-world weights above plus the unmo
 curl -fL -C - -o data/awf/tor_open_400000w.npz \
   https://tor-wf-dl.distrinet-research.be/files/tor_open_400000w.npz
 uv pip install matplotlib      # optional, only for the plot (not in uv.lock)
-uv run python -m df_repro.openworld          # table + runs/openworld/{results.json,table.md,open_world.png}
+uv run python -m df_repro.openworld          # whole pool, seed 0; table + runs/openworld/{results.json,table.md,open_world.png}
 ```
 
 Smoke run without real data (SYNTHETIC traces and untrained random weights: numbers are meaningless):
@@ -106,3 +107,7 @@ uv run python -m df_repro.synthetic --out data/synthetic.npz --per-class 40 \
 uv run python -m df_repro.openworld --npz data/synthetic.npz --open-npz data/synthetic_open.npz \
   --weights <any 100-class DF state dict> --device cpu
 ```
+
+Multi-seed runs: `--seed S` on both `train` and `openworld` (one seed drives the monitored split, the
+unmonitored valid/test split, initial weights, epoch shuffling and dropout), then
+`uv run python -m df_repro.aggregate --seeds 0 1 2`. Commands and details: `docs/open-world.md`, section 8a.

@@ -55,6 +55,21 @@ Overlap check: 92 of the 100 monitored sites also appear in the pool (92 of 399,
 100,000 sampled). Excluding them lowers test FPR from 1.055% to 1.035% (844 -> 828 false alarms) and moves precision
 to 98.9% / 90.0% / 47.3% / 8.2%, so the overlap was real but made no meaningful difference (`docs/open-world.md`, section 8).
 
+## Multi-seed (seeds 0, 1, 2, full unmonitored pool): NOT RUN YET
+
+Everything above is one run with seed 0 and a 100,000-trace pool sample. The code now supports
+a single `--seed` that drives the monitored split, the unmonitored validation/test split, the initial
+weights, the per-epoch shuffle and dropout, and the open-world evaluation uses the whole ~400,000-trace
+pool. The protocol, the exact list of what a seed randomizes, and the commands to run are in
+`docs/open-world.md`, section 8a. `uv run python -m df_repro.aggregate --seeds 0 1 2` prints the table
+with these rows, each as mean, std and per-seed values:
+
+| metric | mean | std | seed 0 | seed 1 | seed 2 |
+|---|---|---|---|---|---|
+| closed-world test accuracy, tau, open-world TPR, FPR, false alarms, precision at 1:1 / 10:1 / 100:1 / 1000:1 | not run | not run | - | - | - |
+
+No numbers have been generated for this table; do not quote the single-run figures above as seed averages.
+
 ## Reproduce
 
 ```bash

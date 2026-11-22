@@ -60,8 +60,8 @@ unmonitored traces to training as an extra class ("Standard model"); that is a p
 ## 4. How the evaluation works (`df_repro/openworld.py`)
 
 1. Monitored traces: the closed-world file's validation split (to choose tau) and test split (to report).
-2. Unmonitored traces: a random sample of the open-world pool, split 20% validation / 80% test
-   (`split_unmonitored`, seed 0). The model never trained on any of them.
+2. Unmonitored traces: the open-world pool (the whole ~400,000-trace pool by default; `--max-unmonitored N` takes a random sample
+   instead), split 20% validation / 80% test (`split_unmonitored`, seeded by `--seed`). The model never trained on any of them.
 3. For several tau values, count TP/FN on monitored test traces and FP/TN on unmonitored test traces,
    giving TPR and FPR. **tau is picked on validation data** (smallest tau with validation FPR <= 1%,
    `--target-fpr`) and then reported on the test data, so the test set does not influence it. Fixed
@@ -85,8 +85,8 @@ the right site. The paper's binary TP does not require the right site; site reca
   file; 2 GB as int8 if kept whole; decompression time not measured), and there is a `labels` array of
   4,359,876 bytes uncompressed.
 * **Labels (checked, section 8):** `labels` is one site name per trace, 399,989 distinct names (one trace per
-  site). The loader (`load_unmonitored`) does not read it by default: it keeps a random `--max-unmonitored`
-  traces (default 100,000) and calls them all unmonitored (label -1). **92 of the 100 monitored sites also
+  site). The loader (`load_unmonitored`) does not read it by default: it keeps the whole pool by default (`--max-unmonitored 0`; N keeps a random
+  N traces, and 100,000 was the default for the section 7 results) and calls them all unmonitored (label -1). **92 of the 100 monitored sites also
   appear in the pool**, 92 traces in total; `--exclude-overlap` drops them (section 8).
 
 ## 6. Design choices and ambiguities
@@ -161,6 +161,51 @@ the environment is offline at that time), so it showed the rounded-threshold run
 * Monitored and unmonitored traces come from the same crawl setup and the unmonitored traffic is
   one visit per site, which is favourable to the attacker compared with real browsing.
 * Not tested: DF's "Standard model" with an unmonitored class, other score functions, or other seeds.
+
+## 8a. Multi-seed protocol (full pool, seeds 0, 1, 2)
+
+Sections 7 and 8 come from one run (seed 0, a 100,000-trace sample). The multi-seed experiment repeats
+the whole pipeline for seeds 0, 1, 2 on the **whole** unmonitored pool, with the same 20% validation /
+80% test split and tau chosen on validation data (smallest tau with validation FPR <= 1%), evaluated at
+that exact tau. Each metric is reported as mean and sample standard deviation (ddof=1) over the seeds,
+with the per-seed values and the false-alarm count. **No multi-seed results have been generated yet**;
+the table goes in `docs/results.md` once the commands below have been run.
+
+**What one seed randomizes** (a single `--seed S`, passed to both `train` and `openworld`):
+
+1. Which monitored traces go to train / validation / test (stratified 8:1:1 per site; `stratified_split`).
+2. Which pool traces form the unmonitored validation part (20%, picks tau) and which the test part (80%; `split_unmonitored`).
+3. The network's initial weights (`torch.manual_seed`).
+4. The order of the training traces in each epoch (`np.random.seed`, drawn by `np.random.permutation`).
+5. Which units dropout switches off (`torch.manual_seed`, same generator as 3).
+
+Not randomized: the architecture, hyperparameters, the pool file itself, and GPU-kernel nondeterminism
+(cuDNN can make two runs of one seed differ in the last digits). `openworld` refuses weights whose
+`metrics.json` records a different seed, because the monitored test set of seed A overlaps the training
+set of seed B. Seed 0 keeps the old behaviour (the previous constant `SPLIT_SEED = 0`), so the monitored and
+unmonitored splits are identical to the earlier runs; only the pool size default changed.
+
+**Commands** (data paths as in the README; each training run is about 75 minutes on the RTX 3050):
+
+```bash
+export PYTHONPATH=src
+# 0. reproduction check of the old result (existing weights, 100k sample, seed 0): expect tau 0.9999992847,
+#    TPR 92.8%, FPR 1.06%, precision 98.9/89.8/46.8/8.1% (section 7)
+uv run python -m df_repro.openworld --max-unmonitored 100000 --seed 0 --out-dir runs/check
+# 1. seeds 0, 1, 2, sequentially (train, then evaluate on the full pool)
+for s in 0 1 2; do
+  uv run python -m df_repro.train --seed $s --out-dir runs/seed$s
+  uv run python -m df_repro.openworld --seed $s --weights runs/seed$s/df_awf100.pt --out-dir runs/seed$s/openworld
+done
+# 2. aggregate: prints the mean/std table, writes runs/multiseed.json
+uv run python -m df_repro.aggregate --seeds 0 1 2
+# 3. optional overlap check on the full pool: add --exclude-overlap to the openworld command (new --out-dir)
+# 4. regenerate the plot (needs matplotlib) for one seed: openworld writes runs/seedS/openworld/open_world.png;
+#    copy the seed 0 one to docs/open-world.png
+```
+
+`docs/open-world.png` is **still stale** (it shows the earlier 100,000-sample single run): matplotlib could
+not be installed offline and no real-data run was allowed while this was written.
 
 ## 8. Overlap between the unmonitored pool and the monitored sites
 
