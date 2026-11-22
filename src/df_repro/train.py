@@ -41,6 +41,13 @@ def evaluate(model, x, y, device, batch_size=256):
     return correct / len(x), loss / len(x)
 
 
+def seed_everything(seed: int) -> None:
+    """torch.manual_seed fixes the initial weights and dropout masks (CPU and CUDA);
+    np.random.seed fixes the per-epoch shuffle (`np.random.permutation` in the training loop)."""
+    torch.manual_seed(seed)
+    np.random.seed(seed)
+
+
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--npz", default=DEFAULT_NPZ)
@@ -50,12 +57,12 @@ def main():
     ap.add_argument("--lr", type=float, default=0.002)
     ap.add_argument("--device", default="cuda" if torch.cuda.is_available() else "cpu")
     ap.add_argument("--limit", type=int, default=0, help="smoke runs: use only N traces per split")
-    ap.add_argument("--seed", type=int, default=0)
+    ap.add_argument("--seed", type=int, default=0,
+                    help="one seed drives the 8:1:1 split, initial weights, epoch shuffling and dropout")
     a = ap.parse_args()
 
-    torch.manual_seed(a.seed)
-    np.random.seed(a.seed)
-    splits = load_splits(a.npz)
+    seed_everything(a.seed)
+    splits = load_splits(a.npz, seed=a.seed)
     if a.limit:
         rng = np.random.default_rng(a.seed)
         splits = {k: (x[i], y[i]) for k, (x, y) in splits.items()

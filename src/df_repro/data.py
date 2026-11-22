@@ -16,7 +16,7 @@ from numpy.lib import format as npy_format
 
 INPUT_LEN = 5000          # DF paper Table 1: input dimension (this file is already 5000 wide)
 SPLIT = (0.8, 0.1, 0.1)   # DF paper section 5.2: train:valid:test = 8:1:1
-SPLIT_SEED = 0
+SPLIT_SEED = 0            # default seed only; train/openworld pass their --seed down to the split functions
 PARTS = ("train", "valid", "test")
 DEFAULT_NPZ = "data/awf/tor_100w_2500tr.npz"
 DEFAULT_OPEN_NPZ = "data/awf/tor_open_400000w.npz"
@@ -91,7 +91,7 @@ def overlapping_sites(pool_labels, monitored_labels) -> np.ndarray:
     return np.array([normalize_site(n) in mon for n in pool_labels], dtype=bool)
 
 
-def load_unmonitored(path: str | Path = DEFAULT_OPEN_NPZ, max_traces: int = 100_000,
+def load_unmonitored(path: str | Path = DEFAULT_OPEN_NPZ, max_traces: int = 0,
                      seed: int = SPLIT_SEED, chunk: int = 20000, return_index: bool = False):
     """Open-world pool of unmonitored traces -> X int8 [n, 5000] (all of them get label -1).
 
@@ -99,7 +99,7 @@ def load_unmonitored(path: str | Path = DEFAULT_OPEN_NPZ, max_traces: int = 100_
     Its `labels` array is one site name per trace (399,989 distinct names) and is not read here,
     since every trace in this pool is "unmonitored" no matter what it is called (see `load_labels` / `overlapping_sites`
     for the optional overlap check). Streams `data` chunk by chunk
-    and keeps a random `max_traces` of them (0 = keep all, ~2 GB as int8).
+    and keeps a random `max_traces` of them (0 = keep the whole pool, the default, ~2 GB as int8).
     With `return_index=True` returns (x, keep) where keep are the pool row numbers kept.
     """
     with zipfile.ZipFile(path) as z, z.open("data.npy") as fh:
@@ -141,10 +141,10 @@ def stratified_split(y: np.ndarray, fractions=SPLIT, seed: int = SPLIT_SEED):
     return tuple(np.sort(np.concatenate(i)) for i in idx)
 
 
-def load_splits(path: str | Path = DEFAULT_NPZ):
-    """dict part -> (X int8 [n,5000], y int64 [n]) with a fixed-seed stratified 8:1:1 split."""
+def load_splits(path: str | Path = DEFAULT_NPZ, seed: int = SPLIT_SEED):
+    """dict part -> (X int8 [n,5000], y int64 [n]) with a seeded stratified 8:1:1 split."""
     x, y, _ = load_npz(path)
-    return {p: (x[i], y[i]) for p, i in zip(PARTS, stratified_split(y))}
+    return {p: (x[i], y[i]) for p, i in zip(PARTS, stratified_split(y, seed=seed))}
 
 
 def print_stats(splits) -> None:

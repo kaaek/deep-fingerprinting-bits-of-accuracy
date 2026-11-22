@@ -135,7 +135,10 @@ def main():
     ap.add_argument("--open-npz", default=DEFAULT_OPEN_NPZ, help="unmonitored pool")
     ap.add_argument("--weights", default="runs/awf100/df_awf100.pt")
     ap.add_argument("--out-dir", default="runs/openworld")
-    ap.add_argument("--max-unmonitored", type=int, default=100_000, help="0 = whole pool")
+    ap.add_argument("--max-unmonitored", type=int, default=0,
+                    help="0 = whole pool (default); N = random sample of N pool traces")
+    ap.add_argument("--seed", type=int, default=0,
+                    help="seed of the monitored split (must match training) and of the unmonitored valid/test split")
     ap.add_argument("--target-fpr", type=float, default=0.01, help="validation FPR used to pick tau")
     ap.add_argument("--exclude-overlap", action="store_true",
                     help="drop pool traces whose site is one of the monitored sites")
@@ -146,12 +149,16 @@ def main():
     state = torch.load(a.weights, map_location=device, weights_only=True)
     model = DF(n_classes=state["classifier.8.weight"].shape[0]).to(device)
     model.load_state_dict(state)
+    meta = Path(a.weights).with_name("metrics.json")   # written by train.py next to the weights
+    if meta.exists() and json.loads(meta.read_text()).get("seed") != a.seed:
+        raise SystemExit(f"--seed {a.seed} does not match the seed these weights were trained with "
+                         f"({json.loads(meta.read_text()).get('seed')}): the monitored split would leak")
 
-    splits = load_splits(a.npz)
+    splits = load_splits(a.npz, seed=a.seed)
     x_valid = splits["valid"][0]
     x_mon, y_mon = splits["test"]
     pool, keep = load_unmonitored(a.open_npz, max_traces=a.max_unmonitored, return_index=True)
-    i_val, i_test = split_unmonitored(len(pool))      # same split as without the option
+    i_val, i_test = split_unmonitored(len(pool), seed=a.seed)      # same split as without the option
     if a.exclude_overlap:                             # then drop overlapping-site traces from it
         bad = overlapping_sites(load_labels(a.open_npz)[keep], load_labels(a.npz))
         print(f"excluding {int(bad.sum())} of {len(pool)} sampled pool traces from monitored sites "
@@ -172,7 +179,8 @@ def main():
     out = Path(a.out_dir)
     out.mkdir(parents=True, exist_ok=True)
     (out / "results.json").write_text(json.dumps(
-        {"exclude_overlap": a.exclude_overlap, "tau_selected": tau_star, "target_fpr": a.target_fpr, "n_monitored_test": len(cm),
+        {"seed": a.seed, "exclude_overlap": a.exclude_overlap, "max_unmonitored": a.max_unmonitored,
+         "n_pool": len(pool), "n_unmonitored_valid": len(i_val), "tau_selected": tau_star, "target_fpr": a.target_fpr, "n_monitored_test": len(cm),
          "n_unmonitored_test": len(cu), "rows": rows}, indent=2))
     (out / "table.md").write_text(table_markdown(rows) + "\n")
     try:
