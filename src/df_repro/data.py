@@ -70,15 +70,37 @@ def load_npz(path: str | Path = DEFAULT_NPZ, chunk: int = 20000):
     return x, y.astype(np.int64), classes
 
 
+def load_labels(path: str | Path) -> np.ndarray:
+    """Site names (str array) of an AWF-style .npz, read with the whitelisted unpickler."""
+    with zipfile.ZipFile(path) as z, z.open("labels.npy") as fh:
+        _read_header(fh)
+        return np.asarray(_SafeUnpickler(fh).load()).astype(str)
+
+
+def normalize_site(name: str) -> str:
+    """Lowercase, drop scheme, leading 'www.' and trailing '/': so 'WWW.Google.com/' == 'google.com'."""
+    s = name.strip().lower()
+    for prefix in ("https://", "http://", "www."):
+        s = s.removeprefix(prefix)
+    return s.rstrip("/")
+
+
+def overlapping_sites(pool_labels, monitored_labels) -> np.ndarray:
+    """bool [len(pool_labels)]: True where the pool trace's site is one of the monitored sites."""
+    mon = {normalize_site(n) for n in monitored_labels}
+    return np.array([normalize_site(n) in mon for n in pool_labels], dtype=bool)
+
+
 def load_unmonitored(path: str | Path = DEFAULT_OPEN_NPZ, max_traces: int = 100_000,
-                     seed: int = SPLIT_SEED, chunk: int = 20000):
+                     seed: int = SPLIT_SEED, chunk: int = 20000, return_index: bool = False):
     """Open-world pool of unmonitored traces -> X int8 [n, 5000] (all of them get label -1).
 
     Layout of tor_open_400000w.npz: `data` int16 [399989, 5000], deflate-compressed.
-    VERIFIED from the file's first bytes (HTTP range request). NOT VERIFIED: the `labels`
-    array (assumed one site per trace); it is deliberately never read, since every trace in
-    this pool is "unmonitored" no matter what it is called. Streams `data` chunk by chunk
+    Its `labels` array is one site name per trace (399,989 distinct names) and is not read here,
+    since every trace in this pool is "unmonitored" no matter what it is called (see `load_labels` / `overlapping_sites`
+    for the optional overlap check). Streams `data` chunk by chunk
     and keeps a random `max_traces` of them (0 = keep all, ~2 GB as int8).
+    With `return_index=True` returns (x, keep) where keep are the pool row numbers kept.
     """
     with zipfile.ZipFile(path) as z, z.open("data.npy") as fh:
         shape, fortran, dtype = _read_header(fh)
@@ -95,7 +117,7 @@ def load_unmonitored(path: str | Path = DEFAULT_OPEN_NPZ, max_traces: int = 100_
             rows = keep[(keep >= i) & (keep < i + m)] - i
             x[done:done + len(rows)] = fix_length(buf[rows])
             done += len(rows)
-    return x
+    return (x, keep) if return_index else x
 
 
 def split_unmonitored(n: int, valid_frac: float = 0.2, seed: int = SPLIT_SEED):

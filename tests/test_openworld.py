@@ -2,7 +2,8 @@ import numpy as np
 import pytest
 import torch
 
-from df_repro.data import INPUT_LEN, UNMONITORED, load_unmonitored, split_unmonitored
+from df_repro.data import (INPUT_LEN, UNMONITORED, load_unmonitored, normalize_site,
+                          overlapping_sites, split_unmonitored)
 from df_repro.model import DF
 from df_repro.openworld import (counts, decide, evaluate_open, pick_tau, precision_at_ratio,
                                 rates, select_taus, softmax_scores, table_markdown)
@@ -67,3 +68,9 @@ def test_exact_selected_tau_is_evaluated_and_printed():
     rows = evaluate_open(CONF_M, PRED_M, Y_M, CONF_U, taus=taus, ratios=(1,))
     assert any(r["tau"] == tau for r in rows)
     assert "0.9999992847" in table_markdown(rows, ratios=(1,))
+
+
+def test_overlap_mask_normalizes_names():
+    assert normalize_site(" HTTPS://WWW.Google.com/ ") == "google.com"
+    mask = overlapping_sites(["google.com", "www.GitHub.com", "example.org"], ["github.com", "google.com"])
+    assert mask.tolist() == [True, True, False]

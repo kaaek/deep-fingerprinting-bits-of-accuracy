@@ -16,8 +16,8 @@ from pathlib import Path
 import numpy as np
 import torch
 
-from .data import (DEFAULT_NPZ, DEFAULT_OPEN_NPZ, UNMONITORED, load_splits, load_unmonitored,
-                   split_unmonitored)
+from .data import (DEFAULT_NPZ, DEFAULT_OPEN_NPZ, UNMONITORED, load_labels, load_splits,
+                   load_unmonitored, overlapping_sites, split_unmonitored)
 from .model import DF
 from .train import to_input
 
@@ -137,6 +137,8 @@ def main():
     ap.add_argument("--out-dir", default="runs/openworld")
     ap.add_argument("--max-unmonitored", type=int, default=100_000, help="0 = whole pool")
     ap.add_argument("--target-fpr", type=float, default=0.01, help="validation FPR used to pick tau")
+    ap.add_argument("--exclude-overlap", action="store_true",
+                    help="drop pool traces whose site is one of the monitored sites")
     ap.add_argument("--device", default="cuda" if torch.cuda.is_available() else "cpu")
     a = ap.parse_args()
 
@@ -148,8 +150,13 @@ def main():
     splits = load_splits(a.npz)
     x_valid = splits["valid"][0]
     x_mon, y_mon = splits["test"]
-    pool = load_unmonitored(a.open_npz, max_traces=a.max_unmonitored)
-    i_val, i_test = split_unmonitored(len(pool))
+    pool, keep = load_unmonitored(a.open_npz, max_traces=a.max_unmonitored, return_index=True)
+    i_val, i_test = split_unmonitored(len(pool))      # same split as without the option
+    if a.exclude_overlap:                             # then drop overlapping-site traces from it
+        bad = overlapping_sites(load_labels(a.open_npz)[keep], load_labels(a.npz))
+        print(f"excluding {int(bad.sum())} of {len(pool)} sampled pool traces from monitored sites "
+              f"({int(bad[i_val].sum())} validation, {int(bad[i_test].sum())} test)")
+        i_val, i_test = i_val[~bad[i_val]], i_test[~bad[i_test]]
     cm_val, _ = softmax_scores(model, x_valid, device)
     cu_val, _ = softmax_scores(model, pool[i_val], device)
     cm, pm = softmax_scores(model, x_mon, device)
@@ -165,7 +172,7 @@ def main():
     out = Path(a.out_dir)
     out.mkdir(parents=True, exist_ok=True)
     (out / "results.json").write_text(json.dumps(
-        {"tau_selected": tau_star, "target_fpr": a.target_fpr, "n_monitored_test": len(cm),
+        {"exclude_overlap": a.exclude_overlap, "tau_selected": tau_star, "target_fpr": a.target_fpr, "n_monitored_test": len(cm),
          "n_unmonitored_test": len(cu), "rows": rows}, indent=2))
     (out / "table.md").write_text(table_markdown(rows) + "\n")
     try:

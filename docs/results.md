@@ -51,7 +51,9 @@ Precision (alarm is a real monitored visit) by unmonitored:monitored ratio:
 The 99.6% closed-world accuracy therefore does not carry over: at a 100:1 base rate fewer than
 half the alarms are correct, and at 1000:1 about 1 in 12. The 100:1 and 1000:1 figures are
 reweighted estimates from one run (one seed, ~844 false alarms), not measured on a mixed test set.
-Whether pool sites overlap the monitored sites was not checked.
+Overlap check: 92 of the 100 monitored sites also appear in the pool (92 of 399,989 pool traces; 23 of the
+100,000 sampled). Excluding them lowers test FPR from 1.055% to 1.035% (844 -> 828 false alarms) and moves precision
+to 98.9% / 90.0% / 47.3% / 8.2%, so the overlap was real but made no meaningful difference (`docs/open-world.md`, section 8).
 
 ## Reproduce
 

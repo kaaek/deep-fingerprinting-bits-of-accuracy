@@ -84,11 +84,10 @@ the right site. The paper's binary TP does not require the right site; site reca
   `data` is int16 `[399989, 5000]`, deflate-compressed (so it is slower to read than the closed-world
   file; 2 GB as int8 if kept whole; decompression time not measured), and there is a `labels` array of
   4,359,876 bytes uncompressed.
-* **Unverified:** the contents of `labels` (assumed one site per trace) and whether any pool site is also
-  one of the 100 monitored sites. The loader (`load_unmonitored`) never reads `labels`, it keeps only a
-  random `--max-unmonitored` traces (default 100,000) and calls them all unmonitored (label -1).
-  Overlap with monitored sites, if any, would make FPR look worse than the truth, and should be
-  checked after download.
+* **Labels (checked, section 8):** `labels` is one site name per trace, 399,989 distinct names (one trace per
+  site). The loader (`load_unmonitored`) does not read it by default: it keeps a random `--max-unmonitored`
+  traces (default 100,000) and calls them all unmonitored (label -1). **92 of the 100 monitored sites also
+  appear in the pool**, 92 traces in total; `--exclude-overlap` drops them (section 8).
 
 ## 6. Design choices and ambiguities
 
@@ -147,7 +146,7 @@ the selected 0.9999992847: TPR 93.6%, FPR 1.15%, precision 98.8 / 89.1 / 44.9 / 
 1000:1. At the exact threshold: TPR 92.8% (-0.8 points), FPR 1.06% (-0.09 points), precision 98.9 / 89.8 /
 46.8 / 8.1% (+0.1, +0.7, +1.9, +0.6 points). The rounding mattered because so many confidences sit between the two values;
 the qualitative conclusions are unchanged. `docs/open-world.png` was not regenerated (matplotlib is not installed and
-the environment is offline), so it still shows the rounded-threshold run.
+the environment is offline at that time), so it showed the rounded-threshold run. (Regenerated later at the exact threshold, see section 8.)
 
 **Caveats.**
 
@@ -157,8 +156,43 @@ the environment is offline), so it still shows the rounded-threshold run.
   about +-0.5 points). Seed-to-seed variation (pool sample, split) was not measured, and only 100,000 of
   the ~400,000 pool traces were used.
 * tau was selected on 20,000 validation unmonitored traces; test FPR landed slightly above the target.
-* Whether pool sites overlap the 100 monitored sites is still **unchecked**: the pool's `labels`
-  array is a pickled object array, which we did not load. Overlap would make the FPR here look worse than the truth.
+* Pool sites do overlap the monitored sites (92 of 100), but only 23 of the 100,000 sampled pool traces are
+  affected, so the effect on FPR is negligible; see section 8.
 * Monitored and unmonitored traces come from the same crawl setup and the unmonitored traffic is
   one visit per site, which is favourable to the attacker compared with real browsing.
 * Not tested: DF's "Standard model" with an unmonitored class, other score functions, or other seeds.
+
+## 8. Overlap between the unmonitored pool and the monitored sites
+
+**Question.** Does the unmonitored pool contain sites that are also among the 100 monitored sites? If so, a
+pool trace of a monitored site is not really "unmonitored", and when the model correctly recognises it, we
+count a false alarm that is in fact a right answer, so the FPR would look worse than it truly is.
+
+**What was compared.** The `labels` arrays of both files (site names such as `google.com`), read once from the
+local files with the whitelisted unpickler already used for the closed-world file (no `allow_pickle`).
+Names were compared after lowercasing and stripping a leading `http(s)://`, `www.` and trailing `/`;
+this changed nothing, since both files use plain registered names, so exact and normalized matches agree
+(a looser "same first label" comparison also gave the same 92).
+
+**Finding.** The pool has 399,989 traces with 399,989 distinct site names (one trace per site). **92 of the 100 monitored sites are
+in the pool**, so **92 pool traces (0.023%) belong to monitored sites**. The 8 monitored sites not in the pool are
+extratorrent.cc, facebook.com, feedly.com, hola.com, nicovideo.jp, onedio.com, oracle.com, outbrain.com.
+In the 100,000-trace sample used for the evaluation, 23 traces are affected (4 validation, 19 test).
+
+**Option.** `python -m df_repro.openworld --exclude-overlap` drops those traces from the unmonitored pool *after* the
+same random sample and the same 20/80 split are drawn, so everything else (seed, weights, tau procedure) is unchanged.
+The code is `load_labels`, `normalize_site`, `overlapping_sites` in `data.py`.
+
+**Before and after** (stage 1 weights, seed 0, same tau procedure; both runs selected tau = 0.9999992847 and evaluated at it):
+
+| | unmonitored test traces | TPR | FPR | false alarms | prec 1:1 | prec 10:1 | prec 100:1 | prec 1000:1 |
+|---|---|---|---|---|---|---|---|---|
+| all pool sites (before) | 80,000 | 92.77% | 1.0550% | 844 | 98.88% | 89.79% | 46.79% | 8.08% |
+| overlapping sites removed (after) | 79,981 | 92.77% | 1.0352% | 828 | 98.90% | 89.96% | 47.26% | 8.22% |
+
+**Reading it.** Of the 19 overlapping test traces, 16 were flagged as monitored (844 -> 828 false alarms), i.e. they
+were real monitored-site visits, so the old FPR was too high by about 0.02 percentage points. Precision at 100:1 rises by
+0.5 points and at 1000:1 by 0.1 points. TPR is unchanged (the monitored test set is untouched). This is well inside
+the sampling noise estimated in section 7, so the conclusions do not change; the corrected figures are the second row.
+With only ~1 trace per site in the pool, this check cannot say whether the pool traces of an overlapping site look like the
+monitored traces of that site (same crawl, so likely).
