@@ -10,6 +10,7 @@ Metrics follow the DF paper (appendix B.2): the question is binary, "monitored o
     FP = unmonitored trace flagged monitored    TN = unmonitored trace flagged unmonitored
 """
 import argparse
+import glob
 import json
 from pathlib import Path
 
@@ -105,30 +106,88 @@ def table_markdown(rows, ratios=RATIOS):
     return "\n".join(lines)
 
 
-def plot(conf_mon, conf_unm, rows, path, ratios=RATIOS):
-    """Left: precision vs ratio for each tau. Right: precision-recall curve per ratio."""
+# Okabe-Ito colorblind-safe palette
+OI = {"black": "#000000", "orange": "#E69F00", "sky": "#56B4E9", "green": "#009E73", "blue": "#0072B2",
+      "vermillion": "#D55E00", "purple": "#CC79A7", "gray": "#7F7F7F"}
+TAU_COLORS = [OI["gray"], OI["sky"], OI["green"], OI["black"], OI["orange"]]   # grid taus, in order
+RATIO_COLORS = [OI["blue"], OI["green"], OI["orange"], OI["purple"]]
+
+
+def load_standard_lines(paths):
+    """Mean over seeds of the Standard model's stored operating points.
+
+    Returns {"argmax": [(tpr, fpr), ...per seed], "tau1": [...]} read from
+    runs/seedS/standard/results.json ('argmax' and 'at_valid_fpr_1pct'). Precision is evaluated per seed with
+    precision_at_ratio and then averaged, which is how docs/results.md reports it.
+    """
+    pts = {"argmax": [], "tau1": []}
+    for p in paths:
+        d = json.loads(Path(p).read_text())
+        pts["argmax"].append((d["argmax"]["tpr"], d["argmax"]["fpr"]))
+        pts["tau1"].append((d["at_valid_fpr_1pct"]["tpr"], d["at_valid_fpr_1pct"]["fpr"]))
+    return pts
+
+
+def mean_precision(points, ratio):
+    return float(np.mean([precision_at_ratio(t, f, ratio) for t, f in points]))
+
+
+def plot(conf_mon, conf_unm, rows, path, ratios=RATIOS, standard=None):
+    """Left: precision vs ratio for each tau (plus the Standard model if given). Right: PR curve per ratio."""
     import matplotlib
     matplotlib.use("Agg")
     import matplotlib.pyplot as plt
 
-    fig, (a1, a2) = plt.subplots(1, 2, figsize=(11, 4.2))
+    plt.rcParams.update({
+        "font.family": "serif", "font.serif": ["DejaVu Serif", "Times New Roman", "Liberation Serif"],
+        "mathtext.fontset": "dejavuserif", "font.size": 10, "axes.titlesize": 11, "axes.labelsize": 10.5,
+        "legend.fontsize": 8, "xtick.labelsize": 9, "ytick.labelsize": 9,
+        "axes.spines.top": False, "axes.spines.right": False, "axes.axisbelow": True,
+    })
+    grid_kw = dict(color="0.6", linestyle="--", linewidth=0.5, alpha=0.5)
+
+    fig, (a1, a2) = plt.subplots(1, 2, figsize=(12, 4.8))
     xs = np.logspace(0, 3, 50)
-    for r in rows:
-        a1.plot(xs, [precision_at_ratio(r["tpr"], r["fpr"], x) for x in xs], label=f"tau={r['tau']:g}")
-    a1.set(xscale="log", xlabel="unmonitored : monitored visits", ylabel="precision", ylim=(0, 1.02))
-    a1.legend(fontsize=8)
+    selected = max(range(len(rows)), key=lambda i: rows[i]["tau"])   # the exact validation-picked tau is the largest
+    for i, r in enumerate(rows):
+        sel = i == selected
+        color = OI["blue"] if sel else TAU_COLORS[min(i, len(TAU_COLORS) - 1)]
+        label = r"$\tau$ = 0 (closed world)" if r["tau"] == 0 else (
+            r"$\tau$ = %.8g (selected)" % r["tau"] if sel else r"$\tau$ = %g" % r["tau"])
+        a1.plot(xs, [precision_at_ratio(r["tpr"], r["fpr"], x) for x in xs], color=color,
+                lw=2.2 if sel else 1.4, label=label, zorder=3)
+    if standard:
+        for key, color, marker, label in (("argmax", OI["vermillion"], "s", "Standard model, arg-max"),
+                                          ("tau1", OI["purple"], "D", r"Standard model, $\tau$ for 1% FPR")):
+            a1.plot(xs, [mean_precision(standard[key], x) for x in xs], color=color, lw=1.8, ls="--",
+                    label=label, zorder=4)
+            mx = np.array(ratios, dtype=float)
+            a1.plot(mx, [mean_precision(standard[key], x) for x in mx], color=color, ls="none", marker=marker,
+                    ms=6, mec="white", mew=0.6, zorder=5)
+    a1.set(xscale="log", ylim=(0, 1.02), xlim=(1, 1000))
+    a1.set_xlabel("Ratio of Unmonitored to Monitored Visits")
+    a1.set_ylabel("Precision")
+    a1.set_title("Precision versus Base Rate", loc="left", fontweight="bold")
+    a1.grid(True, which="major", **grid_kw)
+    a1.legend(loc="upper right", frameon=True, framealpha=0.9, edgecolor="0.8", fancybox=False, borderpad=0.5,
+              labelspacing=0.3, handlelength=2.2)
     taus = np.unique(np.concatenate([conf_mon, conf_unm, [0.0]]))
     taus = taus[np.linspace(0, len(taus) - 1, min(len(taus), 400)).astype(int)]
     tpr = np.array([(conf_mon >= t).mean() for t in taus])
     fpr = np.array([(conf_unm >= t).mean() for t in taus])
-    for k in ratios:
+    for j, k in enumerate(ratios):
         with np.errstate(invalid="ignore", divide="ignore"):
-            a2.plot(tpr, tpr / (tpr + k * fpr), label=f"{k}:1")
-    a2.set(xlabel="recall (TPR)", ylabel="precision", ylim=(0, 1.02))
-    a2.legend(title="unmonitored:monitored", fontsize=8)
+            a2.plot(tpr, tpr / (tpr + k * fpr), color=RATIO_COLORS[j % len(RATIO_COLORS)], lw=1.6, label=f"{k}:1")
+    a2.set(ylim=(0, 1.02))
+    a2.set_xlabel("Recall (TPR)")
+    a2.set_ylabel("Precision")
+    a2.set_title("Precision-Recall Curves", loc="left", fontweight="bold")
+    a2.grid(True, **grid_kw)
+    a2.legend(title="Unmonitored : Monitored visits", loc="upper center", bbox_to_anchor=(0.5, -0.2), ncol=4,
+              frameon=False, columnspacing=1.5)
     fig.tight_layout()
     Path(path).parent.mkdir(parents=True, exist_ok=True)
-    fig.savefig(path, dpi=130)
+    fig.savefig(path, dpi=150, bbox_inches="tight")
 
 
 def main():
@@ -144,6 +203,9 @@ def main():
     ap.add_argument("--target-fpr", type=float, default=0.01, help="validation FPR used to pick tau")
     ap.add_argument("--exclude-overlap", action="store_true",
                     help="drop pool traces whose site is one of the monitored sites")
+    ap.add_argument("--standard-results", nargs="*", default=None,
+                    help="runs/seedS/standard/results.json files; adds the Standard model lines to the plot "
+                         "(default: runs/seed*/standard/results.json if present)")
     ap.add_argument("--device", default="cuda" if torch.cuda.is_available() else "cpu")
     a = ap.parse_args()
 
@@ -193,8 +255,11 @@ def main():
                        exclude_overlap=a.exclude_overlap, max_unmonitored=a.max_unmonitored, n_pool=len(pool),
                        target_fpr=a.target_fpr)
     (out / "table.md").write_text(table_markdown(rows) + "\n")
+    np.savez_compressed(out / "confidences.npz", conf_mon=cm, conf_unm=cu)   # lets the plot be redrawn without inference
     try:
-        plot(cm, cu, rows, out / "open_world.png")
+        std_paths = a.standard_results if a.standard_results is not None else sorted(
+            glob.glob("runs/seed*/standard/results.json"))
+        plot(cm, cu, rows, out / "open_world.png", standard=load_standard_lines(std_paths) if std_paths else None)
     except ImportError:
         print("matplotlib not installed: skipped the plot (uv pip install matplotlib)")
 
