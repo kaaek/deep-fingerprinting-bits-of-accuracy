@@ -27,3 +27,11 @@ def test_mean_std_and_ages():
     s = mean_std([0.9, 0.8, 1.0])
     assert s["mean"] == pytest.approx(0.9) and s["std"] == pytest.approx(0.1)
     assert AGES == {"3d": 3, "10d": 10, "2w": 14, "4w": 28, "6w": 42}
+
+
+def test_drop_seen_removes_exact_duplicates_of_training_traces():
+    from df_repro.drift import drop_seen, row_hashes
+    train = np.array([[1, -1, 0], [1, 1, -1]], dtype=np.int8)
+    later = np.array([[1, -1, 0], [-1, -1, 1], [1, 1, -1]], dtype=np.int8)
+    x, y, n = drop_seen(later, np.array([0, 1, 2]), row_hashes(train))
+    assert n == 2 and y.tolist() == [1] and x.tolist() == [[-1, -1, 1]]

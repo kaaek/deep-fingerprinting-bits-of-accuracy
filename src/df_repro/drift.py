@@ -5,6 +5,7 @@ each `data` int16 [20000, 5000] and `labels` (200 sites x 100 traces). Only the 
 100 monitored sites of the training file are kept. The age is counted from the training crawl (see docs).
 """
 import argparse
+import hashlib
 import json
 from pathlib import Path
 
@@ -39,6 +40,17 @@ def load_time_file(path, class_names, chunk=5000):
     return x, y_all[keep]
 
 
+def row_hashes(x):
+    """Set of md5 digests of the rows of an int8 matrix (to spot traces that are identical to training traces)."""
+    return {hashlib.md5(r.tobytes()).digest() for r in x}
+
+
+def drop_seen(x, y, seen):
+    """Remove the traces whose exact bytes occur in `seen` (they are not new data). -> (x, y, n_removed)."""
+    fresh = np.array([hashlib.md5(r.tobytes()).digest() not in seen for r in x], dtype=bool)
+    return x[fresh], y[fresh], int((~fresh).sum())
+
+
 def drift_row(conf, pred, y, tau):
     """Accuracy of the closed-world answer, and the share answered with the right site at threshold tau."""
     return {"closed_accuracy": float((pred == y).mean()),
@@ -52,6 +64,7 @@ def mean_std(values):
 
 def main():
     from .model import DF
+    from .data import load_npz
     from .openworld import softmax_scores
     from .standard import N_SITES, probs
     ap = argparse.ArgumentParser(description="evaluate seeds on the time-drift files")
@@ -64,9 +77,17 @@ def main():
     a = ap.parse_args()
     device = torch.device(a.device)
     classes = np.unique(load_labels(a.npz))   # same order as load_npz (np.unique of the names)
-    data = {t: load_time_file(Path(a.time_dir) / FILE.format(tag=t), classes) for t in AGES}
-    print({t: len(v[1]) for t, v in data.items()})
-    result = {"ages_days": AGES, "n_traces": {t: len(v[1]) for t, v in data.items()}, "per_seed": {}}
+    seen = row_hashes(load_npz(a.npz)[0])        # every trace of the training file (train, valid and test parts)
+    data, removed, n_file = {}, {}, {}
+    for t in AGES:
+        x, y = load_time_file(Path(a.time_dir) / FILE.format(tag=t), classes)
+        n_file[t] = len(y)
+        x, y, removed[t] = drop_seen(x, y, seen)
+        if len(y):
+            data[t] = (x, y)
+    print({t: (n_file[t], removed[t]) for t in AGES})
+    result = {"ages_days": {t: AGES[t] for t in data}, "n_traces": {t: len(v[1]) for t, v in data.items()},
+              "n_in_file_known_sites": n_file, "n_removed_seen_in_training_file": removed, "per_seed": {}}
     for s in a.seeds:
         d = Path(a.runs) / f"seed{s}"
         ow = json.loads((d / "openworld" / "results.json").read_text())
@@ -91,14 +112,14 @@ def main():
     summ = {}
     for kind, keys in (("closed", ("closed_accuracy", "site_recall_at_tau")),
                        ("standard", ("site_recall_argmax", "closed_accuracy", "called_unmonitored"))):
-        for t in AGES:
+        for t in data:
             for k in keys:
                 vals = [r[kind][t][k] for r in result["per_seed"].values() if t in r[kind]]
                 if vals:
                     summ.setdefault(kind, {}).setdefault(t, {})[k] = mean_std(vals)
     result["summary"] = summ
     Path(a.out).write_text(json.dumps(result, indent=2))
-    for t in AGES:
+    for t in data:
         print(t, {k: round(v["mean"], 4) for k, v in summ["closed"][t].items()})
 
 

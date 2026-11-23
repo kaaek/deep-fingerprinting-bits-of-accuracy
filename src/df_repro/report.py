@@ -253,6 +253,10 @@ def sec_drift(d):
     if not dr or "closed" not in dr.get("summary", {}):
         return "<p>The time-drift evaluation has not been run.</p>"
     tags = list(dr["ages_days"])
+    rem = dr.get("n_removed_seen_in_training_file", {})
+    gone = [AGE_LABEL.get(t, t) for t in AGE_LABEL if t in rem and t not in tags]
+    removed_txt = ((f"the {', '.join(gone)} file contained only such traces, so I dropped it. " if gone else "")
+                   + "The others lost " + ", ".join(f"{rem[t]} of {dr['n_in_file_known_sites'][t]}" for t in tags if t in rem) + " traces.")
     sm = dr["summary"]
     base = float(np.mean([r["baseline_test_accuracy"] for r in dr["per_seed"].values()]))
     labels = ["same day"] + [AGE_LABEL.get(t, t) for t in tags]
@@ -277,8 +281,8 @@ def sec_drift(d):
         r.append(ms(sm["standard"][t]["site_recall_argmax"]) if "standard" in sm else "not run")
         rows.append(r)
     return ("<p>A fingerprinting model is trained on one crawl, but the attacker uses it later. Websites change, so I tested the trained models on "
-            "traces that Rimmer et al. collected 3 days to 6 weeks after the training crawl. Their files hold 200 sites; I kept only the sites that are also "
-            f"among my 100 monitored sites (about {dr['n_traces'][tags[0]]:,} traces per file). The shaded band is one standard deviation over seeds, "
+            "traces that Rimmer et al. collected up to 6 weeks after the training crawl. Their files hold 200 sites; I kept only the sites that are also "
+            f"among my monitored sites. I then removed every trace that is byte-for-byte identical to a trace in my training file: " + removed_txt + " The shaded band is one standard deviation over seeds, "
             "and the point at the left is the ordinary test accuracy.</p>"
             f"<figure>{chart}<figcaption>Figure 4. Accuracy against the age of the test traces. The Standard line uses only the 100 site outputs.</figcaption></figure>"
             + table("Accuracy on later traces (mean ± std over seeds)", ["age", "traces", "closed-world accuracy", "right site above threshold", "Standard, right site"], rows))
