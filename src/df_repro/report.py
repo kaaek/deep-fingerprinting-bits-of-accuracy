@@ -166,24 +166,6 @@ def load_all(runs: Path, seeds):
     return d
 
 
-def sec_repro(d):
-    old, chk, recs = d["old"], d["check"], d["recs"]
-    if not (old and chk):
-        return "<p>The reproduction files were not found, so I cannot report the check.</p>"
-    row = next(r for r in chk["rows"] if r["tau"] == chk["tau_selected"])
-    out = [f"<p>Before trusting the new runs, I checked that the seeded code still gives the earlier numbers. I first re-evaluated the "
-           f"original weights on the same 100,000-trace pool sample. The threshold was {chk['tau_selected']:.10f}, the detection rate was "
-           f"{pct(row['tpr'])} and the false-alarm rate was {pct(row['fpr'])}. Those are the values recorded in my earlier notes "
-           f"(0.9999992847, 92.8% and 1.06%).</p>"]
-    s0 = next((r for r in recs if r["seed"] == 0), None)
-    if s0:
-        diff = 100 * (s0["test_accuracy"] - old["test_accuracy"])
-        out.append(f"<p>Then I retrained seed 0 from scratch. Its closed-world test accuracy is {pct(s0['test_accuracy'])}, against "
-                   f"{pct(old['test_accuracy'])} for the original run, a difference of {diff:+.2f} points. GPU kernels are not fully "
-                   f"deterministic, so the last digits can move between two runs of one seed.</p>")
-    return "".join(out)
-
-
 def sec_multiseed(d):
     recs = d["recs"]
     if not recs:
@@ -297,12 +279,9 @@ def render(runs: Path, seeds=(0, 1, 2), stamp="") -> str:
         "<h1>Deep Fingerprinting on Tor: reproduction, open world and drift</h1>",
         f'<p class="byline">EECE 635 course project{esc(" · " + stamp) if stamp else ""}</p>',
         "<p>I reproduce the Deep Fingerprinting attack of Sirinam et al. on the public Rimmer et al. data. An attacker who watches the encrypted traffic "
-        "of a Tor user tries to guess which of 100 websites was visited. I first check that my numbers are stable, then ask how well the attack works when "
-        "most visits are to sites it does not monitor, and finally how well it ages. Every number below is read from a results file in <code>runs/</code>.</p>",
-        "<h2>Is the earlier result reproduced?</h2>", sec_repro(d),
+        "of a Tor user tries to guess which of 100 websites was visited. I ask how well the attack works when "
+        "most visits are to sites it does not monitor, and how well it ages. Every number below is read from a results file in <code>runs/</code>.</p>",
         "<h2>Three seeds on the whole unmonitored pool</h2>", sec_multiseed(d),
-        "<p>A single seed changes the split of the traces, the initial weights, the order of training and the dropout masks. It does not change the network "
-        "or its hyperparameters.</p>",
         "<h2>Threshold method or Standard model</h2>", sec_standard(d),
         "<h2>How fast does the attack age?</h2>", sec_drift(d),
     ]
