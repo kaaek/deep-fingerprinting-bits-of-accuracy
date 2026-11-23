@@ -76,6 +76,33 @@ unmonitored traces to training as an extra class ("Standard model"); that is a p
 The table also has **site recall**: the fraction of monitored traces flagged monitored *and* given
 the right site. The paper's binary TP does not require the right site; site recall is the stricter number.
 
+## 4a. What each run saves, and how to regenerate everything offline
+
+Every stage saves its raw material, so no table, figure or report number needs a rerun. `runs/` is gitignored and big
+runs live on the large partition (the backfilled seeds are in `/home/khalil/Data/firstmate/projects/df-open-world/runs/`;
+point `--out-dir` / `--run-dir` there, `/home` has only a few GB free). One seed directory `runs/seedN/` holds:
+
+| file | written by | content |
+|---|---|---|
+| `metrics.json`, `train_history.json` | `train` | per epoch: train loss, valid loss and accuracy, train accuracy (first 10k traces), learning rate, epoch seconds |
+| `openworld/results.json`, `table.md` | `openworld` | tau grid rows incl. the exact selected tau, TPR/FPR, site recall, per-ratio precision, TP/FN/FP/TN counts, false alarms |
+| `scores/threshold.npz` + `.json` | `openworld` | per trace, for monitored valid/test and unmonitored valid/test: true label (monitored) or pool row (unmonitored), predicted site, `conf` (float32 max-softmax, the value tau is compared with), `margin` (top-1 minus top-2 logit), `lse_gap` (log((1-conf)/conf), keeps the resolution near 1) |
+| `standard/results.json`, `standard/train_history.json`, `scores/standard.npz` + `.json` | `standard` | Standard model: arg-max class, best site, unmonitored probability `p_unm`, `site_score` (sum of the 100 site probabilities), `logit_gap`, `p_max`, per split |
+| `scores/drift.npz` + `.json` | `drift` | both models on each time-drift file: true site, predictions and scores per trace |
+
+The `.json` next to each `.npz` is a manifest: shapes, dtypes, sha256, seed, git commit, weights checksum, date, command line.
+Storage is about 11 MB per seed for the 450k open-world traces of both models, plus drift (float32 scores, int16 classes, `savez_compressed`).
+
+Rebuild from those files only (no weights, no GPU, no dataset):
+
+    uv run python -m df_repro.regen --run-dir <runs>/seed0                      # -> <runs>/seed0/regen/
+    uv run python -m df_repro.regen --runs <runs> --seeds 0 1 2 --report report.html   # all seeds, drift, multiseed, report
+
+Regeneration never overwrites the stored files; it compares every number with them and prints any mismatch (exit code 1).
+Runs made before logging existed are completed from their weights with `python -m df_repro.backfill --src-run runs/seed0
+--run-dir <big partition>/seed0 --seed 0` (one inference pass on the GPU, then `python -m df_repro.drift --runs <runs>`).
+Backfilled runs lack train accuracy, learning rate and epoch time, which were never recorded; `train_history.json` says so.
+
 ## 5. Data
 
 * Monitored sites: the same 100-site AWF closed-world file as stage 1.
