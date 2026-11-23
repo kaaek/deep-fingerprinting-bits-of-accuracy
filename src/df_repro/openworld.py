@@ -175,20 +175,28 @@ def plot(conf_mon, conf_unm, rows, path, ratios=RATIOS, standard=None):
     a1.grid(True, which="major", **grid_kw)
     a1.legend(loc="upper center", bbox_to_anchor=(0.5, -0.2), ncol=3, frameon=False, columnspacing=1.5,
               handlelength=2.2, labelspacing=0.4)
+    # Full threshold sweep: one operating point per distinct score (TPR/FPR via sorted counts), not a subsample.
+    # Scores are float32 and saturate at exactly 1.0, so TPR cannot go below the share of monitored traces at 1.0.
     taus = np.unique(np.concatenate([conf_mon, conf_unm, [0.0]]))
-    taus = taus[np.linspace(0, len(taus) - 1, min(len(taus), 400)).astype(int)]
-    tpr = np.array([(conf_mon >= t).mean() for t in taus])
-    fpr = np.array([(conf_unm >= t).mean() for t in taus])
+    sm, su = np.sort(conf_mon), np.sort(conf_unm)
+    tpr = 1 - np.searchsorted(sm, taus, side="left") / len(sm)       # share with conf >= tau
+    fpr = 1 - np.searchsorted(su, taus, side="left") / len(su)
     for j, k in enumerate(ratios):
         with np.errstate(invalid="ignore", divide="ignore"):
-            a2.plot(tpr, tpr / (tpr + k * fpr), color=RATIO_COLORS[j % len(RATIO_COLORS)], lw=1.6, label=f"{k}:1")
+            prec = tpr / (tpr + k * fpr)
+        a2.plot(tpr, prec, color=RATIO_COLORS[j % len(RATIO_COLORS)], lw=1.6, label=f"{k}:1", zorder=3)
+        sr = rows[selected]
+        a2.plot([sr["tpr"]], [precision_at_ratio(sr["tpr"], sr["fpr"], k)], ls="none", marker="*", ms=13,
+                mfc="white", mec="black", mew=1.2, zorder=6)
+    a2.plot([], [], ls="none", marker="*", ms=11, mfc="white", mec="black", mew=1.2,
+            label=r"Selected $\tau$ = %.8g" % rows[selected]["tau"])
     a2.set(ylim=(0, 1.02))
     a2.set_xlabel("Recall (TPR)")
     a2.set_ylabel("Precision")
     a2.set_title("Precision-Recall Curves", loc="left", fontweight="bold")
     a2.grid(True, **grid_kw)
-    a2.legend(title="Unmonitored : Monitored visits", loc="upper center", bbox_to_anchor=(0.5, -0.2), ncol=4,
-              frameon=False, columnspacing=1.5)
+    a2.legend(title="Unmonitored : Monitored visits", loc="upper center", bbox_to_anchor=(0.5, -0.2), ncol=5,
+              frameon=False, columnspacing=1.2)
     fig.tight_layout()
     Path(path).parent.mkdir(parents=True, exist_ok=True)
     fig.savefig(path, dpi=150, bbox_inches="tight")
