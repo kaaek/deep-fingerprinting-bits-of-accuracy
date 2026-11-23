@@ -61,7 +61,18 @@ def _read(p):
     return json.loads(p.read_text()) if p.exists() else None
 
 
-def regen_run(run_dir, out_dir=None, plot=True, quiet=False):
+def plot_threshold(run_dir, out_dir, standard_results=None):
+    """Draw open_world.png from runs/seedN/scores/threshold.npz (left panel rows, right panel PR curves) and, if
+    given, the Standard model lines (list of per-seed Standard results dicts, averaged over seeds)."""
+    run = Path(run_dir)
+    thr = run / "scores" / "threshold.npz"
+    sc, info = runlog.load_scores(thr), _read(thr.with_suffix(".json"))
+    rows = threshold_results(sc, info)["rows"]
+    ow.plot(sc["mon_test"]["conf"], sc["unm_test"]["conf"], rows, Path(out_dir) / "open_world.png",
+            standard=ow.standard_points(standard_results) if standard_results else None)
+
+
+def regen_run(run_dir, out_dir=None, plot=True, quiet=False, standard_results=None):
     """Regenerate one seed. -> (regenerated dict, list of mismatches vs the stored files)."""
     run, mismatches = Path(run_dir), []
     out = Path(out_dir) if out_dir else run / "regen"
@@ -77,7 +88,8 @@ def regen_run(run_dir, out_dir=None, plot=True, quiet=False):
         (out / "openworld" / "table.md").write_text(ow.table_markdown(r["rows"]) + "\n")
         if plot:
             try:
-                ow.plot(sc["mon_test"]["conf"], sc["unm_test"]["conf"], r["rows"], out / "openworld" / "open_world.png")
+                ow.plot(sc["mon_test"]["conf"], sc["unm_test"]["conf"], r["rows"], out / "openworld" / "open_world.png",
+                        standard=ow.standard_points(standard_results) if standard_results else None)
             except ImportError:
                 print("matplotlib not installed: skipped the plot", file=sys.stderr)
         stored = _read(run / "openworld" / "results.json")
@@ -112,15 +124,25 @@ def regen_all(runs, seeds, out_dir=None, report_out=None, plot=True):
     runs = Path(runs)
     out = Path(out_dir) if out_dir else runs / "regen"
     out.mkdir(parents=True, exist_ok=True)
-    mismatches, recs, per_seed_drift = [], [], {}
-    for s in seeds:
-        res, mm = regen_run(runs / f"seed{s}", out / f"seed{s}", plot=plot)
+    mismatches, recs, per_seed_drift, std_results = [], [], {}, []
+    for s in seeds:       # Standard model lines on the figure are the mean over all seeds, so plot after the loop
+        res, mm = regen_run(runs / f"seed{s}", out / f"seed{s}", plot=False)
+        if "standard" in res:
+            std_results.append(res["standard"])
         mismatches += [f"seed{s}: {m}" for m in mm]
         m = _read(runs / f"seed{s}" / "metrics.json")
         if m and "openworld" in res:
             recs.append(agg_record(m, res["openworld"]))
         if "drift" in res:
             per_seed_drift[str(s)] = res["drift"]
+    if plot:
+        for s in seeds:
+            if (runs / f"seed{s}" / "scores" / "threshold.npz").exists():
+                try:
+                    plot_threshold(runs / f"seed{s}", out / f"seed{s}" / "openworld", std_results or None)
+                except ImportError:
+                    print("matplotlib not installed: skipped the plot", file=sys.stderr)
+                    break
     if recs:
         summ = summarize(recs)
         (out / "multiseed.json").write_text(json.dumps({"seeds": list(seeds), "records": recs, "summary": summ}, indent=2))

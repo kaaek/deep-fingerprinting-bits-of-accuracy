@@ -231,6 +231,8 @@ uv run python -m df_repro.aggregate --seeds 0 1 2
 ```
 
 `docs/open-world.png` was regenerated from the seed 0 run on the full pool (`runs/seed0/openworld/open_world.png`).
+The left panel also shows the Standard model (arg-max, and tau for 1% validation FPR; mean over seeds 0-2 of the stored
+`runs/seedS/standard/results.json`) and the figure is redrawn offline by `python -m df_repro.regen --runs runs`.
 The Standard model is `python -m df_repro.standard`, the time-drift evaluation `python -m df_repro.drift`, and
 `python -m df_repro.report` renders `docs/report.html` from the results files.
 

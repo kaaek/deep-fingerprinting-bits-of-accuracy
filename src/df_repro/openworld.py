@@ -120,9 +120,13 @@ def load_standard_lines(paths):
     runs/seedS/standard/results.json ('argmax' and 'at_valid_fpr_1pct'). Precision is evaluated per seed with
     precision_at_ratio and then averaged, which is how docs/results.md reports it.
     """
+    return standard_points([json.loads(Path(p).read_text()) for p in paths])
+
+
+def standard_points(results):
+    """Same, from already-loaded Standard results dicts (one per seed)."""
     pts = {"argmax": [], "tau1": []}
-    for p in paths:
-        d = json.loads(Path(p).read_text())
+    for d in results:
         pts["argmax"].append((d["argmax"]["tpr"], d["argmax"]["fpr"]))
         pts["tau1"].append((d["at_valid_fpr_1pct"]["tpr"], d["at_valid_fpr_1pct"]["fpr"]))
     return pts
@@ -169,8 +173,8 @@ def plot(conf_mon, conf_unm, rows, path, ratios=RATIOS, standard=None):
     a1.set_ylabel("Precision")
     a1.set_title("Precision versus Base Rate", loc="left", fontweight="bold")
     a1.grid(True, which="major", **grid_kw)
-    a1.legend(loc="upper right", frameon=True, framealpha=0.9, edgecolor="0.8", fancybox=False, borderpad=0.5,
-              labelspacing=0.3, handlelength=2.2)
+    a1.legend(loc="upper center", bbox_to_anchor=(0.5, -0.2), ncol=3, frameon=False, columnspacing=1.5,
+              handlelength=2.2, labelspacing=0.4)
     taus = np.unique(np.concatenate([conf_mon, conf_unm, [0.0]]))
     taus = taus[np.linspace(0, len(taus) - 1, min(len(taus), 400)).astype(int)]
     tpr = np.array([(conf_mon >= t).mean() for t in taus])
@@ -255,7 +259,6 @@ def main():
                        exclude_overlap=a.exclude_overlap, max_unmonitored=a.max_unmonitored, n_pool=len(pool),
                        target_fpr=a.target_fpr)
     (out / "table.md").write_text(table_markdown(rows) + "\n")
-    np.savez_compressed(out / "confidences.npz", conf_mon=cm, conf_unm=cu)   # lets the plot be redrawn without inference
     try:
         std_paths = a.standard_results if a.standard_results is not None else sorted(
             glob.glob("runs/seed*/standard/results.json"))
