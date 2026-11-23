@@ -186,9 +186,9 @@ def plot(conf_mon, conf_unm, rows, path, ratios=RATIOS, standard=None):
             prec = tpr / (tpr + k * fpr)
         a2.plot(tpr, prec, color=RATIO_COLORS[j % len(RATIO_COLORS)], lw=1.6, label=f"{k}:1", zorder=3)
         sr = rows[selected]
-        a2.plot([sr["tpr"]], [precision_at_ratio(sr["tpr"], sr["fpr"], k)], ls="none", marker="*", ms=13,
-                mfc="white", mec="black", mew=1.2, zorder=6)
-    a2.plot([], [], ls="none", marker="*", ms=11, mfc="white", mec="black", mew=1.2,
+        a2.plot([sr["tpr"]], [precision_at_ratio(sr["tpr"], sr["fpr"], k)], ls="none", marker="x", ms=9,
+                color=RATIO_COLORS[j % len(RATIO_COLORS)], mew=1.8, zorder=6)
+    a2.plot([], [], ls="none", marker="x", ms=9, color="0.25", mew=1.8,
             label=r"Selected $\tau$ = %.8g" % rows[selected]["tau"])
     a2.set(ylim=(0, 1.02))
     a2.set_xlabel("Recall (TPR)")
