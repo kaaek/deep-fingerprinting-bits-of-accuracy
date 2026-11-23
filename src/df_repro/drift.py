@@ -62,11 +62,38 @@ def mean_std(values):
     return {"mean": float(v.mean()), "std": float(v.std(ddof=1)) if len(v) > 1 else float("nan"), "values": v.tolist()}
 
 
+def seed_record(drift_scores, tau, baseline, tags, n_sites=100):
+    """One seed's drift numbers from saved per-trace scores: drift_scores[tag]["threshold"|"standard"] -> field arrays
+    (+ `y`). Used by the live command and by regen, so both give identical numbers."""
+    rec = {"baseline_test_accuracy": baseline, "tau": tau, "closed": {}, "standard": {}}
+    for t in tags:
+        c = drift_scores[t]["threshold"]
+        rec["closed"][t] = drift_row(c["conf"], c["pred"], c["y"], tau)
+        if "standard" in drift_scores[t]:
+            s = drift_scores[t]["standard"]
+            rec["standard"][t] = {"site_recall_argmax": float((s["pred"] == s["y"]).mean()),
+                                  "closed_accuracy": float((s["site_pred"] == s["y"]).mean()),
+                                  "called_unmonitored": float((s["pred"] == n_sites).mean())}
+    return rec
+
+
+def summarize_drift(per_seed, tags):
+    summ = {}
+    for kind, keys in (("closed", ("closed_accuracy", "site_recall_at_tau")),
+                       ("standard", ("site_recall_argmax", "closed_accuracy", "called_unmonitored"))):
+        for t in tags:
+            for k in keys:
+                vals = [r[kind][t][k] for r in per_seed.values() if t in r[kind]]
+                if vals:
+                    summ.setdefault(kind, {}).setdefault(t, {})[k] = mean_std(vals)
+    return summ
+
+
 def main():
     from .model import DF
     from .data import load_npz
-    from .openworld import softmax_scores
-    from .standard import N_SITES, probs
+    from . import runlog
+    from .standard import N_SITES
     ap = argparse.ArgumentParser(description="evaluate seeds on the time-drift files")
     ap.add_argument("--npz", default=DEFAULT_NPZ)
     ap.add_argument("--time-dir", default="data/awf")
@@ -95,28 +122,22 @@ def main():
         m = json.loads((d / "metrics.json").read_text())
         model = DF(n_classes=100).to(device)
         model.load_state_dict(torch.load(d / "df_awf100.pt", map_location=device, weights_only=True))
-        rec = {"baseline_test_accuracy": m["test_accuracy"], "tau": tau, "closed": {}, "standard": {}}
+        sc = {t: {"threshold": runlog.threshold_scores(model, x, device)} for t, (x, y) in data.items()}
         for t, (x, y) in data.items():
-            conf, pred = softmax_scores(model, x, device)
-            rec["closed"][t] = drift_row(conf, pred, y, tau)
+            sc[t]["threshold"]["y"] = y
         sp = d / "standard" / "df_standard.pt"
         if sp.exists():
             sm = DF(n_classes=N_SITES + 1).to(device)
             sm.load_state_dict(torch.load(sp, map_location=device, weights_only=True))
             for t, (x, y) in data.items():
-                p = probs(sm, x, device)
-                rec["standard"][t] = {"site_recall_argmax": float((p.argmax(1) == y).mean()),
-                                      "closed_accuracy": float((p[:, :N_SITES].argmax(1) == y).mean()),
-                                      "called_unmonitored": float((p.argmax(1) == N_SITES).mean())}
-        result["per_seed"][str(s)] = rec
-    summ = {}
-    for kind, keys in (("closed", ("closed_accuracy", "site_recall_at_tau")),
-                       ("standard", ("site_recall_argmax", "closed_accuracy", "called_unmonitored"))):
-        for t in data:
-            for k in keys:
-                vals = [r[kind][t][k] for r in result["per_seed"].values() if t in r[kind]]
-                if vals:
-                    summ.setdefault(kind, {}).setdefault(t, {})[k] = mean_std(vals)
+                sc[t]["standard"] = runlog.standard_scores(sm, x, device, N_SITES)
+                sc[t]["standard"]["y"] = y
+        flat = {f"{t}__{kind}": f for t, kinds in sc.items() for kind, f in kinds.items()}
+        runlog.save_scores(d / "scores" / "drift.npz", flat, seed=s, ages_days={t: AGES[t] for t in data},
+                           n_in_file_known_sites=n_file, n_removed_seen_in_training_file=removed,
+                           weights_sha256=runlog.sha256_file(d / "df_awf100.pt"))
+        result["per_seed"][str(s)] = seed_record(sc, tau, m["test_accuracy"], list(data))
+    summ = summarize_drift(result["per_seed"], list(data))
     result["summary"] = summ
     Path(a.out).write_text(json.dumps(result, indent=2))
     for t in data:

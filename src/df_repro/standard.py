@@ -21,6 +21,7 @@ import torch.nn.functional as F
 from .data import DEFAULT_NPZ, DEFAULT_OPEN_NPZ, load_splits, load_unmonitored, split_unmonitored
 from .model import DF
 from .openworld import RATIOS, pick_tau, precision_at_ratio
+from . import runlog
 from .train import evaluate, seed_everything, to_input, train_step
 
 N_SITES = 100
@@ -73,6 +74,41 @@ def evaluate_standard_at_fpr(p_mon_val, p_unm_val, p_mon, y_mon, p_unm, target=0
             "precision": {str(k): precision_at_ratio(tpr, fpr, k) for k in ratios}}
 
 
+def _std_counts(flag_m, flag_u):
+    tp, fp = int(flag_m.sum()), int(flag_u.sum())
+    return {"tp": tp, "fn": len(flag_m) - tp, "fp": fp, "tn": len(flag_u) - fp}
+
+
+def evaluate_standard_scores(mon, unm, ratios=RATIOS):
+    """`evaluate_standard` from saved per-trace scores (runlog.standard_scores dicts; `mon` also holds `y`)."""
+    flag_m, flag_u = mon["pred"] != UNM_CLASS, unm["pred"] != UNM_CLASS
+    tpr, fpr = float(flag_m.mean()), float(flag_u.mean())
+    return {"tpr": tpr, "fpr": fpr, "false_alarms": int(flag_u.sum()),
+            "site_recall": float((mon["pred"] == mon["y"]).mean()),
+            "precision": {str(k): precision_at_ratio(tpr, fpr, k) for k in ratios}, "counts": _std_counts(flag_m, flag_u)}
+
+
+def evaluate_standard_at_fpr_scores(mon_val, unm_val, mon, unm, target=0.01, ratios=RATIOS):
+    """`evaluate_standard_at_fpr` from saved per-trace scores."""
+    tau = pick_tau(mon_val["site_score"], unm_val["site_score"], target)
+    flag, flag_u = mon["site_score"] >= tau, unm["site_score"] >= tau
+    tpr = float(flag.mean())
+    fa = int(flag_u.sum())
+    fpr = fa / len(flag_u)
+    site = float(((mon["site_pred"] == mon["y"]) & flag).mean())
+    return {"tau": tau, "tpr": tpr, "fpr": fpr, "false_alarms": fa, "site_recall": site,
+            "precision": {str(k): precision_at_ratio(tpr, fpr, k) for k in ratios}, "counts": _std_counts(flag, flag_u)}
+
+
+def results_from_scores(sc, extra):
+    """The derived numbers of standard/results.json from the four splits' scores (`extra` = non-derived fields)."""
+    mon, unm = sc["mon_test"], sc["unm_test"]
+    return {**extra, "n_monitored_test": len(mon["pred"]), "n_unmonitored_test": len(unm["pred"]),
+            "argmax": evaluate_standard_scores(mon, unm),
+            "at_valid_fpr_1pct": evaluate_standard_at_fpr_scores(sc["mon_valid"], sc["unm_valid"], mon, unm),
+            "monitored_closed_accuracy": float((mon["site_pred"] == mon["y"]).mean())}
+
+
 def main():
     ap = argparse.ArgumentParser(description="train and evaluate the DF Standard model (101 classes)")
     ap.add_argument("--npz", default=DEFAULT_NPZ)
@@ -106,6 +142,7 @@ def main():
     out.mkdir(parents=True, exist_ok=True)
     history, best, best_state, t0 = [], -1.0, None, time.time()
     for epoch in range(1, a.epochs + 1):
+        t_ep = time.time()
         perm = np.random.permutation(len(xtr))
         losses = []
         for i in range(0, len(perm), a.batch_size):
@@ -115,7 +152,10 @@ def main():
             losses.append(train_step(model, opt, to_input(torch.from_numpy(xtr[idx]), device),
                                      torch.from_numpy(ytr[idx]).to(device)))
         va_acc, va_loss = evaluate(model, xva, yva, device)
-        history.append({"epoch": epoch, "train_loss": float(np.mean(losses)), "valid_acc": va_acc, "valid_loss": va_loss})
+        tr_acc, tr_loss = evaluate(model, xtr[:10000], ytr[:10000], device)
+        history.append({"epoch": epoch, "train_loss": float(np.mean(losses)), "valid_acc": va_acc, "valid_loss": va_loss,
+                        "train_acc_first10k": tr_acc, "train_loss_first10k_eval": tr_loss,
+                        "lr": opt.param_groups[0]["lr"], "epoch_seconds": time.time() - t_ep})
         if va_acc > best:
             best, best_epoch = va_acc, epoch
             best_state = {k: v.detach().cpu().clone() for k, v in model.state_dict().items()}
@@ -123,15 +163,22 @@ def main():
     model.load_state_dict(best_state)
     torch.save(best_state, out / "df_standard.pt")
 
-    p_mon, p_unm = probs(model, xte_m, device), probs(model, x_unm_te, device)
-    p_mon_v, p_unm_v = probs(model, xva_m, device), probs(model, pool[i_va], device)
-    res = {"seed": a.seed, "best_epoch": best_epoch, "best_valid_acc": best,
-           "n_train_unmonitored": len(i_tr), "n_valid_unmonitored": len(i_va),
-           "n_monitored_test": len(p_mon), "n_unmonitored_test": len(p_unm),
-           "argmax": evaluate_standard(p_mon, yte_m, p_unm),
-           "at_valid_fpr_1pct": evaluate_standard_at_fpr(p_mon_v, p_unm_v, p_mon, yte_m, p_unm),
-           "monitored_closed_accuracy": float((p_mon[:, :N_SITES].argmax(1) == yte_m).mean()),
-           "train_seconds": time.time() - t0, "history": history}
+    sc = {"mon_test": runlog.standard_scores(model, xte_m, device, N_SITES),
+          "unm_test": runlog.standard_scores(model, x_unm_te, device, N_SITES),
+          "mon_valid": runlog.standard_scores(model, xva_m, device, N_SITES),
+          "unm_valid": runlog.standard_scores(model, pool[i_va], device, N_SITES)}
+    sc["mon_test"]["y"], sc["mon_valid"]["y"] = yte_m, yva_m
+    sc["unm_test"]["pool_index"], sc["unm_valid"]["pool_index"] = i_te, i_va   # row numbers into the loaded pool
+    res = results_from_scores(sc, {"seed": a.seed, "best_epoch": best_epoch, "best_valid_acc": best,
+                                   "n_train_unmonitored": len(i_tr), "n_valid_unmonitored": len(i_va),
+                                   "train_seconds": time.time() - t0, "history": history})
+    runlog.save_scores(out.parent / "scores" / "standard.npz" if out.name == "standard" else out / "standard_scores.npz",
+                       sc, seed=a.seed, weights_sha256=runlog.sha256_file(out / "df_standard.pt"),
+                       max_unmonitored=a.max_unmonitored, n_pool=len(pool),
+                       extra={k: res[k] for k in ("seed", "best_epoch", "best_valid_acc", "n_train_unmonitored",
+                                                  "n_valid_unmonitored", "train_seconds")})
+    runlog.write_history(out / "train_history.json", history, seed=a.seed,
+                         weights_sha256=runlog.sha256_file(out / "df_standard.pt"), best_epoch=best_epoch)
     (out / "results.json").write_text(json.dumps(res, indent=2))
     print("done", json.dumps({k: res[k] for k in ("argmax", "at_valid_fpr_1pct")}))
 

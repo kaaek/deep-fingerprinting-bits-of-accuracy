@@ -10,6 +10,7 @@ import torch.nn.functional as F
 
 from .data import DEFAULT_NPZ, load_splits, print_stats
 from .model import DF
+from .runlog import sha256_file, write_history
 
 PAPER_ACCURACY = 0.983  # DF paper Table 2 (its own 95-site dataset; comparison is approximate)
 
@@ -79,6 +80,7 @@ def main():
 
     history, t0 = [], time.time()
     for epoch in range(1, a.epochs + 1):
+        t_ep = time.time()
         perm = np.random.permutation(len(xtr))
         losses = []
         for i in range(0, len(perm), a.batch_size):
@@ -89,8 +91,11 @@ def main():
             yb = torch.from_numpy(ytr[idx]).to(device)
             losses.append(train_step(model, opt, xb, yb))
         va_acc, va_loss = evaluate(model, xva, yva, device)
+        tr_acc, tr_loss = evaluate(model, xtr[:10000], ytr[:10000], device)   # eval mode, first 10k training traces
         history.append({"epoch": epoch, "train_loss": float(np.mean(losses)),
-                        "valid_acc": va_acc, "valid_loss": va_loss})
+                        "valid_acc": va_acc, "valid_loss": va_loss,
+                        "train_acc_first10k": tr_acc, "train_loss_first10k_eval": tr_loss,
+                        "lr": opt.param_groups[0]["lr"], "epoch_seconds": time.time() - t_ep})
         print(f"epoch {epoch:2d}  train_loss={np.mean(losses):.4f}  "
               f"valid_acc={va_acc:.4f}  ({time.time() - t0:.0f}s)", flush=True)
 
@@ -107,6 +112,7 @@ def main():
                "history": history}
     torch.save(model.state_dict(), out / "df_awf100.pt")
     (out / "metrics.json").write_text(json.dumps(metrics, indent=2))
+    write_history(out / "train_history.json", history, seed=a.seed, weights_sha256=sha256_file(out / "df_awf100.pt"))
     print(f"TEST accuracy {test_acc:.4f}   (paper: {PAPER_ACCURACY})")
 
 

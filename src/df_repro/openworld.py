@@ -20,6 +20,7 @@ from .data import (DEFAULT_NPZ, DEFAULT_OPEN_NPZ, UNMONITORED, load_labels, load
                    load_unmonitored, overlapping_sites, split_unmonitored)
 from .model import DF
 from .train import to_input
+from . import runlog
 
 RATIOS = (1, 10, 100, 1000)                 # unmonitored : monitored visits
 TAUS = (0.0, 0.5, 0.9, 0.99, 0.999)         # tau = 0 never rejects (plain closed-world model)
@@ -73,9 +74,10 @@ def evaluate_open(conf_mon, pred_mon, y_mon, conf_unm, taus=TAUS, ratios=RATIOS)
     """One row per tau: TPR, FPR, exact-site recall, and precision at each ratio."""
     rows = []
     for tau in taus:
-        r = rates(counts(tau, conf_mon, pred_mon, y_mon, conf_unm))
+        c = counts(tau, conf_mon, pred_mon, y_mon, conf_unm)
+        r = rates(c)
         precision = {str(k): precision_at_ratio(r["tpr"], r["fpr"], k) for k in ratios}
-        rows.append({"tau": float(tau), **r, "precision": precision})
+        rows.append({"tau": float(tau), **r, "precision": precision, "false_alarms": c["fp"], "counts": c})
     return rows
 
 
@@ -164,10 +166,14 @@ def main():
         print(f"excluding {int(bad.sum())} of {len(pool)} sampled pool traces from monitored sites "
               f"({int(bad[i_val].sum())} validation, {int(bad[i_test].sum())} test)")
         i_val, i_test = i_val[~bad[i_val]], i_test[~bad[i_test]]
-    cm_val, _ = softmax_scores(model, x_valid, device)
-    cu_val, _ = softmax_scores(model, pool[i_val], device)
-    cm, pm = softmax_scores(model, x_mon, device)
-    cu, _ = softmax_scores(model, pool[i_test], device)
+    sc = {"mon_valid": runlog.threshold_scores(model, x_valid, device),
+          "unm_valid": runlog.threshold_scores(model, pool[i_val], device),
+          "mon_test": runlog.threshold_scores(model, x_mon, device),
+          "unm_test": runlog.threshold_scores(model, pool[i_test], device)}
+    sc["mon_valid"]["y"], sc["mon_test"]["y"] = splits["valid"][1], y_mon
+    sc["unm_valid"]["pool_index"], sc["unm_test"]["pool_index"] = keep[i_val], keep[i_test]
+    cm_val, cu_val, cm, pm, cu = (sc["mon_valid"]["conf"], sc["unm_valid"]["conf"], sc["mon_test"]["conf"],
+                                  sc["mon_test"]["pred"], sc["unm_test"]["conf"])
 
     tau_star = pick_tau(cm_val, cu_val, a.target_fpr)
     taus = select_taus(tau_star)
@@ -182,6 +188,10 @@ def main():
         {"seed": a.seed, "exclude_overlap": a.exclude_overlap, "max_unmonitored": a.max_unmonitored,
          "n_pool": len(pool), "n_unmonitored_valid": len(i_val), "tau_selected": tau_star, "target_fpr": a.target_fpr, "n_monitored_test": len(cm),
          "n_unmonitored_test": len(cu), "rows": rows}, indent=2))
+    runlog.save_scores(out.parent / "scores" / "threshold.npz" if out.name == "openworld" else out / "threshold_scores.npz",
+                       sc, seed=a.seed, weights=str(a.weights), weights_sha256=runlog.sha256_file(a.weights),
+                       exclude_overlap=a.exclude_overlap, max_unmonitored=a.max_unmonitored, n_pool=len(pool),
+                       target_fpr=a.target_fpr)
     (out / "table.md").write_text(table_markdown(rows) + "\n")
     try:
         plot(cm, cu, rows, out / "open_world.png")
