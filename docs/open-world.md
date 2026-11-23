@@ -168,8 +168,7 @@ Sections 7 and 8 come from one run (seed 0, a 100,000-trace sample). The multi-s
 the whole pipeline for seeds 0, 1, 2 on the **whole** unmonitored pool, with the same 20% validation /
 80% test split and tau chosen on validation data (smallest tau with validation FPR <= 1%), evaluated at
 that exact tau. Each metric is reported as mean and sample standard deviation (ddof=1) over the seeds,
-with the per-seed values and the false-alarm count. **No multi-seed results have been generated yet**;
-the table goes in `docs/results.md` once the commands below have been run.
+with the per-seed values and the false-alarm count. The results (seeds 0-2, run 2026-11-23) are in `docs/results.md`.
 
 **What one seed randomizes** (a single `--seed S`, passed to both `train` and `openworld`):
 
@@ -204,8 +203,9 @@ uv run python -m df_repro.aggregate --seeds 0 1 2
 #    copy the seed 0 one to docs/open-world.png
 ```
 
-`docs/open-world.png` is **still stale** (it shows the earlier 100,000-sample single run): matplotlib could
-not be installed offline and no real-data run was allowed while this was written.
+`docs/open-world.png` was regenerated from the seed 0 run on the full pool (`runs/seed0/openworld/open_world.png`).
+The Standard model is `python -m df_repro.standard`, the time-drift evaluation `python -m df_repro.drift`, and
+`python -m df_repro.report` renders `docs/report.html` from the results files.
 
 ## 8. Overlap between the unmonitored pool and the monitored sites
 

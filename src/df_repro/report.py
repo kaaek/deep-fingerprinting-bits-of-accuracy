@@ -235,8 +235,11 @@ def sec_standard(d):
                        "precision (mean of seeds)", "unmonitored : monitored visits")
     t, s_ = np.mean([recs[s]["tpr"] for s in seeds]), np.mean([std[s]["argmax"]["tpr"] for s in seeds])
     fp_t, fp_s = np.mean([recs[s]["fpr"] for s in seeds]), np.mean([std[s]["argmax"]["fpr"] for s in seeds])
+    s1 = np.mean([std[s]["at_valid_fpr_1pct"]["tpr"] for s in seeds])
+    fp1 = np.mean([std[s]["at_valid_fpr_1pct"]["fpr"] for s in seeds])
     verdict = (f"On average the Standard model detects {pct(s_)} of monitored visits with {pct(fp_s)} false alarms, while the threshold method detects "
-               f"{pct(t)} with {pct(fp_t)} false alarms.")
+               f"{pct(t)} with {pct(fp_t)} false alarms. When I give the Standard model the same 1% validation false-alarm budget, it detects "
+               f"{pct(s1)} with {pct(fp1)} false alarms, so it keeps more monitored visits at the same false-alarm rate.")
     return ("<p>The Standard model is the same network with 101 outputs. The extra output is an explicit class for unmonitored traces, "
             "so it learns what unmonitored traffic looks like instead of rejecting anything it is unsure about. Both methods are scored on exactly "
             "the same monitored and unmonitored test traces. The Standard model also saw a part of the pool during training, which the threshold "
