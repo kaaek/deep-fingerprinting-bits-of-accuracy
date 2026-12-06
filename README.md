@@ -1,113 +1,229 @@
 # df-open-world
 
-PyTorch reproduction of the closed-world result of **Deep Fingerprinting** (Sirinam, Imani,
-Juarez, Wright, CCS 2018), the first step of a course project (EECE 635) on how much of
-DF's accuracy survives when its evaluation assumptions are relaxed.
+This is my EECE 635 course project. I reproduce the Deep Fingerprinting (DF) attack in PyTorch, then test how much of its accuracy survives when I relax its test assumptions.
 
-Read `docs/df-notes.md` first (what each model stage does, DF's assumptions, ambiguities),
-then `docs/results.md` (our numbers).
+DF is a website fingerprinting attack (Sirinam, Imani, Juarez, Wright, CCS 2018). The attacker watches the encrypted Tor traffic of a user and guesses which website the user visited. A CNN does the guessing from the direction of each packet.
 
-> **Dataset caveat.** DF's own dataset (95 sites x 1,000 traces) is no longer downloadable
-> (the authors' Google Drive links are dead). We use the public KU Leuven / AWF dataset of
-> Rimmer et al. instead (100 sites x ~2,500 traces). Our accuracy is therefore **only
-> approximately comparable** to the paper's 98.3%; this is not an exact reproduction.
+## The question
 
-## Layout
+DF reports 98.3% accuracy. It gets that number in a friendly setting: every test visit is to a site the attacker trained on, and the test traffic comes from the same crawl as the training traffic. I ask how the number changes when I remove each of these favours, one at a time.
 
+I call each removal a **relaxation**: I drop one assumption of the original evaluation and measure again. I have done two so far.
+
+1. **Open world.** The user also visits sites the attacker never saw, and those visits are far more common than the monitored ones.
+2. **Time drift.** I test on traces collected 10 days to 6 weeks after the training crawl.
+
+## Status
+
+Done:
+
+- Closed-world reproduction: 99.52% test accuracy (mean of 3 seeds). The paper reports 98.3% on a different dataset, so the two numbers are close but not the same experiment.
+- Open-world evaluation with a softmax threshold, on the full 400k-trace unmonitored pool, seeds 0, 1 and 2.
+- DF's "Standard" model (an extra output class for unmonitored traffic), seeds 0, 1 and 2.
+- Time drift for the same 3 seeds, with both methods.
+- Per-trace scores are saved, so every table and figure rebuilds offline.
+- `pytest` passes (32 tests, no GPU or dataset needed).
+
+The headline result: the threshold method keeps a true positive rate of 92.8% at a false positive rate of 1.04%. That looks good, but precision falls to 47% when unmonitored visits outnumber monitored ones 100 to 1. After 6 weeks of drift, closed-world accuracy falls from 99.5% to 90.6%.
+
+Open:
+
+- The next relaxation is not chosen. Candidates are fewer training traces, imbalanced classes, shorter inputs, a cross-dataset test and a per-site error analysis. See [what to do next](#what-to-do-next).
+- Only 3 seeds, so the standard deviations are rough.
+- `docs/c4.html` is out of date (it describes commit `f50268a`, before seeds, Standard model and drift).
+- `matplotlib` is not in `pyproject.toml` or `uv.lock`. The plot needs it.
+
+## Start here tomorrow
+
+1. Read this README, then `docs/results.md` (all numbers in one place).
+2. Run `uv sync` and `PYTHONPATH=src uv run pytest`. Expect 32 passed.
+3. Open `docs/open-world.png` and `docs/report.html` to see what the figures and the report look like.
+4. Read `docs/open-world.md` sections 1 to 4. They explain base rate, threshold and precision.
+5. Pick the next relaxation (see below). Time drift is already done, so the old note "time drift is the recommended next one" is out of date.
+
+## What the pipeline does
+
+```mermaid
+flowchart LR
+    A["tor_100w_2500tr.npz<br/>100 monitored sites"] --> B["data.py<br/>split 8:1:1 by seed"]
+    B --> C["train.py<br/>DF, 100 outputs"]
+    C --> W["df_awf100.pt<br/>closed-world weights"]
+    P["tor_open_400000w.npz<br/>399,989 unmonitored traces"] --> U["split 20% valid<br/>80% test"]
+    W --> O["openworld.py<br/>softmax threshold"]
+    B --> O
+    U --> O
+    O --> R1["openworld/results.json<br/>TPR, FPR, precision"]
+    B --> S["standard.py<br/>DF, 101 outputs"]
+    U --> S
+    S --> R2["standard/results.json"]
+    T["tor_time_test*.npz<br/>10d, 2w, 4w, 6w"] --> D["drift.py"]
+    W --> D
+    S --> D
+    D --> R3["drift.json"]
+    R1 --> G["aggregate.py<br/>multiseed.json"]
+    R1 --> RP["report.py<br/>docs/report.html"]
+    R2 --> RP
+    R3 --> RP
+    G --> RP
 ```
-src/df_repro/data.py       load the .npz, seeded stratified 8:1:1 split, dataset stats
-src/df_repro/model.py      the DF CNN (paper Appendix A, Table 1)
-src/df_repro/train.py      training loop, test evaluation, saves weights + metrics.json
-src/df_repro/synthetic.py  SYNTHETIC stand-in data for tests/smoke runs (not real traces)
-src/df_repro/aggregate.py  mean/std over seeds of the per-seed metrics
-src/df_repro/openworld.py  open-world evaluation: softmax threshold, TPR/FPR, precision per base rate
-tests/test_df.py           loader shape test + one-batch forward/train-step smoke test
-tests/test_openworld.py    metric arithmetic on a hand-computed example, unmonitored loader
-docs/df-notes.md           understanding aid          docs/results.md   results note
-docs/open-world.md         open-world stage: base rates, threshold, design (run on real data, section 7)
+
+The two data files I use for the open world are the monitored crawl and the unmonitored pool. The time-drift files are small test sets from later crawls.
+
+## Module map
+
+```mermaid
+flowchart TB
+    subgraph core["Core"]
+        data["data.py<br/>load, split, labels"]
+        model["model.py<br/>DF network"]
+        train["train.py<br/>training loop"]
+    end
+    subgraph relax["Relaxations"]
+        ow["openworld.py<br/>threshold, plot"]
+        std["standard.py<br/>101-class model"]
+        drift["drift.py<br/>later crawls"]
+    end
+    subgraph out["Outputs and tooling"]
+        runlog["runlog.py<br/>save per-trace scores"]
+        agg["aggregate.py<br/>mean and std over seeds"]
+        regen["regen.py<br/>rebuild from scores"]
+        backfill["backfill.py<br/>score old runs"]
+        report["report.py<br/>HTML report"]
+        synth["synthetic.py<br/>fake traces for tests"]
+    end
+    train --> data
+    train --> model
+    ow --> data
+    ow --> model
+    std --> ow
+    drift --> data
+    ow --> runlog
+    std --> runlog
+    drift --> runlog
+    regen --> runlog
+    regen --> agg
+    regen --> report
+    backfill --> runlog
 ```
+
+An arrow means "imports". `synthetic.py` is only used by tests and smoke runs.
 
 ## Setup
 
-Requires [uv](https://docs.astral.sh/uv/) and, for real training, an NVIDIA GPU
-(developed on an RTX 3050 Laptop, 4 GB). Dependencies are pinned in `pyproject.toml` /
-`uv.lock` (torch 2.5.1 CUDA 12.4 build, numpy 2.1.3).
+I need [uv](https://docs.astral.sh/uv/) and, for real training, an NVIDIA GPU. I developed on an RTX 3050 Laptop with 4 GB. The versions are pinned in `pyproject.toml` and `uv.lock` (torch 2.5.1, numpy 2.1.3).
 
 ```bash
-uv sync                      # ~3 GB of CUDA wheels
-export PYTHONPATH=src        # or prefix each command below with it
+uv sync                  # about 3 GB of CUDA wheels
+export PYTHONPATH=src    # or prefix each command with it
+uv run pytest            # 32 tests, no real data needed
 ```
 
-## Data (never committed; `data/` is gitignored)
+`matplotlib` is not pinned. The `.venv` here already has it; on a fresh checkout I run `uv pip install matplotlib` before I make plots.
+
+## Data
+
+The `data/` folder is gitignored. The DF authors' own dataset is no longer downloadable, so I use the public KU Leuven (AWF) dataset of Rimmer et al. All files come from `https://tor-wf-dl.distrinet-research.be/files/`.
+
+| File | What it is | Size |
+|---|---|---|
+| `tor_100w_2500tr.npz` | 100 monitored sites, 249,983 traces (about 2,500 each) | 70,754,999 bytes |
+| `tor_open_400000w.npz` | 399,989 unmonitored traces, one per site | 105,724,222 bytes |
+| `tor_time_test{3d,10d,2w,4w,6w}_200w_100tr.npz` | 200 sites x 100 traces, crawled later | 5.7 MB each |
+
+Each `data` array holds packet directions: +1 outgoing, -1 incoming, 0 padding. Each trace is 5,000 cells wide.
 
 ```bash
 mkdir -p data/awf
 curl -fL -o data/awf/tor_100w_2500tr.npz \
   https://tor-wf-dl.distrinet-research.be/files/tor_100w_2500tr.npz
-sha256sum data/awf/tor_100w_2500tr.npz
+sha256sum data/awf/tor_100w_2500tr.npz   # 6b284576f2b482bc3676bd7d71b863bdd671c67bef611fac683f41a6d15bc750
+uv run python -m df_repro.data           # prints dataset statistics
 ```
 
-| | |
-|---|---|
-| Source | https://tor-wf-dl.distrinet-research.be/files/tor_100w_2500tr.npz (hosted by the dataset's authors, linked from github.com/DistriNet/DLWF) |
-| Size | 70,754,999 bytes |
-| sha256 | `6b284576f2b482bc3676bd7d71b863bdd671c67bef611fac683f41a6d15bc750` |
-| Contents | `data` int16 [249,983 x 5000] (directions +1/-1, 0 = padding); `labels` object [249,983] (100 site names) |
-| Per site | 2,498-2,500 traces |
-
-The label array is a pickle; `data.py` reads it with a whitelisting unpickler (it does not
-use `allow_pickle=True`).
-
-Print dataset statistics (also shows the checksum):
-
-```bash
-uv run python -m df_repro.data
-```
-
-Split (fixed seed 0, stratified per site, the DF paper's 8:1:1): train 199,983 /
-valid 25,000 / test 25,000. Statistics from the real file: 100 classes, label range 0-99,
-mean trace length 3,120 cells (26% of traces fill all 5,000 cells), 9.7% of cells outgoing.
+The label array is a pickle. `data.py` reads it with a whitelisting unpickler, so I never pass `allow_pickle=True`.
 
 ## Run
 
+The seed drives everything random: the monitored split, the unmonitored split, the initial weights, the epoch shuffle and dropout. Each training run takes about 75 minutes on my GPU.
+
 ```bash
-uv run pytest                                   # light tests, no real data needed
-uv run python -m df_repro.train                 # real run: 30 epochs, batch 128, Adamax lr 0.002
-# outputs (gitignored): runs/awf100/df_awf100.pt  and  runs/awf100/metrics.json
+export PYTHONPATH=src
+for s in 0 1 2; do
+  uv run python -m df_repro.train     --seed $s --out-dir runs/seed$s
+  uv run python -m df_repro.openworld --seed $s --weights runs/seed$s/df_awf100.pt \
+        --out-dir runs/seed$s/openworld
+  uv run python -m df_repro.standard  --seed $s --out-dir runs/seed$s/standard
+done
+uv run python -m df_repro.drift       # needs the tor_time_test files in data/awf
+uv run python -m df_repro.aggregate --seeds 0 1 2    # writes runs/multiseed.json
+uv run python -m df_repro.report --runs runs --out docs/report.html
 ```
 
-Smoke runs without real data (SYNTHETIC traces, accuracy meaningless):
+Smoke test with fake traces (the numbers mean nothing):
 
 ```bash
 uv run python -m df_repro.synthetic --out data/synthetic.npz
-uv run python -m df_repro.train --npz data/synthetic.npz --limit 2000 --epochs 1 --device cpu \
-  --out-dir runs/smoke   # scratch dir: the default would overwrite runs/awf100
+uv run python -m df_repro.train --npz data/synthetic.npz --limit 2000 --epochs 1 \
+  --device cpu --out-dir runs/smoke
 ```
 
-GPU memory: batch 128 in fp32 peaks at about 1.1 GB, well inside 4 GB, so the paper's batch
-size was kept unchanged. `--device cpu` works for tiny runs only.
+## Where results live
 
-## Open world (stage 2; run on real data, results in docs/open-world.md section 7 and docs/results.md)
+`runs/` is gitignored. Large runs, with all per-trace scores, are on the big partition at `/home/khalil/Data/firstmate/projects/df-open-world/runs/` (the home disk has only a few GB free). The copy in this worktree has weights and JSON results, but not the `scores/` folders.
 
-Read `docs/open-world.md`. It needs the closed-world weights above plus the unmonitored pool
-(105,724,222 bytes, not downloaded yet; deflate-compressed, expect slow reading):
+| Path | Content |
+|---|---|
+| `runs/seedN/metrics.json` | closed-world accuracy, per-epoch history, timing |
+| `runs/seedN/openworld/results.json` | threshold method: tau, TPR, FPR, precision per base rate |
+| `runs/seedN/standard/results.json` | Standard model results |
+| `runs/seedN/scores/*.npz` | per-trace scores (big partition only) |
+| `runs/multiseed.json` | mean and std over seeds 0 to 2 |
+| `runs/drift.json` | time-drift results |
+| `runs/check/` | seed 0 reproduction check on a 100k pool sample |
+| `docs/open-world.png` | the main figure |
+| `docs/report.html` | the generated report |
 
-```bash
-curl -fL -C - -o data/awf/tor_open_400000w.npz \
-  https://tor-wf-dl.distrinet-research.be/files/tor_open_400000w.npz
-uv pip install matplotlib      # optional, only for the plot (not in uv.lock)
-uv run python -m df_repro.openworld          # whole pool, seed 0; table + runs/openworld/{results.json,table.md,open_world.png}
-```
+To rebuild every table and figure without a GPU, I run `uv run python -m df_repro.regen --runs <runs> --seeds 0 1 2 --report report.html`. It prints any number that differs from the stored files.
 
-Smoke run without real data (SYNTHETIC traces and untrained random weights: numbers are meaningless):
+## Results in one table
 
-```bash
-uv run python -m df_repro.synthetic --out data/synthetic.npz --per-class 40 \
-  --out-open data/synthetic_open.npz --unmonitored 600
-uv run python -m df_repro.openworld --npz data/synthetic.npz --open-npz data/synthetic_open.npz \
-  --weights <any 100-class DF state dict> --device cpu
-```
+All values are test-set means over seeds 0, 1 and 2. Full tables are in `docs/results.md`.
 
-Multi-seed runs: `--seed S` on both `train` and `openworld` (one seed drives the monitored split, the
-unmonitored valid/test split, initial weights, epoch shuffling and dropout), then
-`uv run python -m df_repro.aggregate --seeds 0 1 2`. Commands and details: `docs/open-world.md`, section 8a.
+| Method | TPR | FPR | Precision 1:1 | 10:1 | 100:1 | 1000:1 |
+|---|---|---|---|---|---|---|
+| Threshold, tau chosen for 1% validation FPR | 92.8% | 1.04% | 98.9% | 89.9% | 47.1% | 8.2% |
+| Standard, arg-max | 99.4% | 2.01% | 98.0% | 83.2% | 33.1% | 4.7% |
+| Standard, tau chosen for 1% validation FPR | 99.1% | 1.03% | 99.0% | 90.5% | 49.0% | 8.8% |
+
+Closed-world accuracy is 99.52% (std 0.09 points). Precision at 100:1 and 1000:1 is an estimate: I compute it from TPR and FPR, I do not build a test set with that mix.
+
+## What to do next
+
+Pick one relaxation and follow the pattern of the others. Each one adds a module, a test, a results file and a section in `docs/results.md`.
+
+| Candidate | What changes | Cost |
+|---|---|---|
+| Fewer training traces | train on 50, 100, 200 traces per site | 3 short GPU runs per setting |
+| Imbalanced classes | test on skewed site frequencies | evaluation only |
+| Shorter inputs | cut traces at 500 to 2,000 cells | one run per length |
+| Cross-dataset | train here, test on another Tor crawl | needs a new dataset |
+| Per-site error analysis | find which sites get confused | no GPU, uses saved scores |
+
+The per-site analysis is the cheapest, because the saved scores already hold every prediction.
+
+No GPU run is outstanding. The seed 0 reproduction check, the seeds 0 to 2, the Standard model and the drift run are all finished.
+
+## Docs
+
+- `docs/df-notes.md`: the DF paper and model, stage by stage.
+- `docs/open-world.md`: base rate, threshold rule, Standard model, drift, overlap check, seeds.
+- `docs/results.md`: every number, with its source file.
+- `docs/report.html`: the generated report (do not edit by hand; `report.py` writes it).
+- `docs/c4.html`: an older map of the repo. It is out of date.
+
+## Caveats
+
+- The dataset differs from DF's, so 99.5% against 98.3% is not a reproduction check.
+- The unmonitored pool has one trace per site, which is friendlier than real browsing.
+- 92 of the 100 monitored sites also appear in the pool. This changes false alarms by 16 out of 844 in the 100k run, so I ignore it.
+- The Standard model saw unmonitored traces in training; the threshold method did not.
