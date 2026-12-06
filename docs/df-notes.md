@@ -1,147 +1,155 @@
-# Deep Fingerprinting (DF): reading notes tied to the code
+# Deep Fingerprinting: notes tied to the code
 
-Paper: Sirinam, Imani, Juarez, Wright, *Deep Fingerprinting: Undermining Website
-Fingerprinting Defenses with Deep Learning*, CCS 2018. Section/figure numbers below
-refer to it. Code: `src/df_repro/` (`data.py`, `model.py`, `train.py`).
+This note explains the DF paper and how `src/df_repro/` implements it. The paper is Sirinam, Imani, Juarez and Wright, *Deep Fingerprinting: Undermining Website Fingerprinting Defenses with Deep Learning*, CCS 2018. Section numbers below refer to it.
 
-## 1. The task in one paragraph
+## 1. The task
 
-A website-fingerprinting (WF) attacker watches only the encrypted Tor traffic between
-a client and its entry relay. A page load becomes a *trace*. DF keeps only the
-**direction** of each cell: +1 outgoing, -1 incoming (Sec. 5.1.1; the authors found packet
-sizes added nothing). The attacker trains a classifier that maps a trace to one of N
-sites (closed world). Accuracy = fraction of test traces labelled with the right site.
+A website fingerprinting attacker watches the encrypted traffic between a Tor user and the entry relay. The attacker cannot read the content. The attacker only sees packets going out and coming in.
 
-**Important: this repo does not use DF's own dataset.** The DF authors' Google Drive links
-are dead, so we train on the public KU Leuven / AWF dataset of Rimmer et al. (NDSS 2018):
-`tor_100w_2500tr.npz`, 100 sites x ~2,500 traces (249,983 total), already 5000 cells wide.
-The DF paper used 95 sites x 1,000 traces collected by the DF authors. Different sites,
-more traces per site, different crawl and Tor Browser version. So our accuracy is only
-**approximately** comparable with the paper's 98.3%; it is not an exact reproduction.
+One page load is one **trace**. DF keeps only the direction of each packet: +1 for outgoing, -1 for incoming (Sec. 5.1.1). The authors found that packet sizes added nothing.
 
-## 2. Data representation (`data.py`)
+The attacker trains a classifier that maps a trace to one of N sites. In the **closed world** every test trace comes from one of those N sites. Accuracy is the share of test traces labelled with the right site.
 
-* Every trace is forced to **5000 entries**: shorter ones are zero-padded, longer ones are
-  cut (`fix_length`; the AWF file is already 5000 wide, so this is a no-op here). 5000 was picked by the authors from a search over 500-7000 (Table 1);
-  only 8,121 of 95,000 traces exceeded it. Consequence: the model never sees what happens
-  after the first 5000 cells, and 0 (padding) is a third symbol the net can use to infer
-  trace length.
-* Shape into the network: `[batch, 1, 5000]` (a 1-D signal with one channel). The paper tried
-  50x100 2-D input and found it slightly worse and much slower (App. A).
-* Split: stratified 8:1:1 train/valid/test (Sec. 5.2), fixed seed (`SPLIT_SEED = 0`).
-  The AWF file ships as one pool, so `stratified_split` shuffles each site's traces and cuts
-  them 80/10/10 (about 2000/250/250 per site). I kept the DF paper's proportions rather than
-  inventing new ones; with 2,500 traces per site the validation and test sets are large
-  enough (about 25,000 traces each) for a tight accuracy estimate.
-* The file stores a pickled numpy object array of site names. `load_npz` reads it with a
-  whitelisting unpickler instead of `allow_pickle=True`, since the file comes from the internet.
+I do not use DF's own dataset. Its download links are dead. I use the AWF dataset of Rimmer et al. (NDSS 2018) instead.
+
+| | DF paper | This project |
+|---|---|---|
+| Sites | 95 | 100 |
+| Traces per site | 1,000 | about 2,500 |
+| Total traces | 95,000 | 249,983 |
+| Reported accuracy | 98.3% | 99.52% (mean of 3 seeds) |
+
+The crawls, sites and Tor Browser versions differ. So the two accuracies are close but not directly comparable.
+
+## 2. Data flow (`data.py`)
+
+```mermaid
+flowchart LR
+    F["npz file<br/>int16 5000 wide"] --> L["fix_length<br/>sign, pad or cut to 5000"]
+    L --> X["int8 matrix<br/>n x 5000"]
+    X --> S["stratified_split<br/>seed, per site 80/10/10"]
+    S --> TR["train<br/>199,983"]
+    S --> VA["valid<br/>25,000"]
+    S --> TE["test<br/>25,000"]
+    TR --> IN["to_input<br/>float, shape batch x 1 x 5000"]
+```
+
+What each step does:
+
+- Every trace is forced to 5,000 entries. Shorter traces are padded with 0. Longer ones are cut. The AWF file is already 5,000 wide, so this changes nothing here.
+- The model never sees anything after the first 5,000 cells. The padding value 0 acts as a third symbol, so the network can learn trace length.
+- The network input has shape `[batch, 1, 5000]`: a 1-D signal with one channel.
+- `stratified_split` shuffles the traces of each site with the seed. It cuts each site 80/10/10. That gives about 2,000 / 250 / 250 traces per site. These are the paper's proportions (Sec. 5.2).
+- The split depends on `--seed`. Seed 0 gives the split used in all my early runs.
+- The label array is a pickle from the internet. `load_npz` reads it with a whitelisting unpickler.
 
 ## 3. The model, stage by stage (`model.py`)
 
-Input `[B,1,5000]`, four *blocks*, then two fully-connected layers, then one output per site (95 in the paper, 100 here).
+```mermaid
+flowchart TB
+    I["Input 1 x 5000"] --> B1["Block 1: 32 filters, ELU<br/>5000 to 1250"]
+    B1 --> B2["Block 2: 64 filters, ReLU<br/>1250 to 313"]
+    B2 --> B3["Block 3: 128 filters, ReLU<br/>313 to 79"]
+    B3 --> B4["Block 4: 256 filters, ReLU<br/>79 to 20"]
+    B4 --> FL["Flatten<br/>256 x 20 = 5120"]
+    FL --> F1["FC 512, BN, ReLU, Dropout 0.7"]
+    F1 --> F2["FC 512, BN, ReLU, Dropout 0.5"]
+    F2 --> OUT["Linear to N logits<br/>N = 100, or 101 for Standard"]
+```
 
-**Block** = `Conv, BatchNorm, activation, Conv, BatchNorm, activation, MaxPool, Dropout(0.1)`.
+Pseudocode for the whole forward pass:
 
-| Block | filters | length in -> out | activation |
-|---|---|---|---|
-| 1 | 32  | 5000 -> 1250 | ELU |
-| 2 | 64  | 1250 -> 313  | ReLU |
-| 3 | 128 | 313 -> 79    | ReLU |
-| 4 | 256 | 79 -> 20     | ReLU |
+```text
+function DF_forward(x):                 # x: batch x 1 x 5000
+    for b in 1..4:
+        f = filters[b]                  # 32, 64, 128, 256
+        act = ELU if b == 1 else ReLU
+        x = act(BatchNorm(Conv(x, f, kernel=8)))
+        x = act(BatchNorm(Conv(x, f, kernel=8)))
+        x = MaxPool(x, size=8, stride=4)
+        x = Dropout(x, 0.1)
+    x = flatten(x)                      # 5120 numbers
+    x = Dropout(ReLU(BatchNorm(Linear(x, 512))), 0.7)
+    x = Dropout(ReLU(BatchNorm(Linear(x, 512))), 0.5)
+    return Linear(x, N)                 # logits, not probabilities
+```
 
-* **Convolution (kernel 8)**: a filter slides along the trace and fires when a local
-  pattern of 8 consecutive directions appears, e.g. "a burst of incoming cells right after a
-  short outgoing request". Early filters detect tiny patterns; later ones, looking at
-  already-shrunk sequences, respond to larger structure (bursts of bursts). The number of
-  filters doubles per block (32 -> 256) because deeper layers need to represent more
-  combinations.
-* **BatchNorm** after every conv and FC layer: rescales activations per mini-batch so training
-  is faster and more stable, and acts as mild regularisation.
-* **ELU in block 1, ReLU after**: the input contains negative numbers (incoming = -1). ReLU
-  would zero every negative pre-activation and throw that information away right at the
-  start; ELU keeps a smooth negative branch. After the first block the signal is learned
-  features, so plain ReLU is fine.
-* **Max pooling (size 8, stride 4)**: keeps the strongest response in each window and shrinks
-  the sequence about 4x per block. This also gives some tolerance to small shifts in *where*
-  a pattern occurs (traces are not aligned in time).
-* **Dropout 0.1 after each pool**: lightly randomly disables features while training.
-* **Flatten**: 256 channels x 20 positions = 5120 numbers (`DF.n_flat`).
-* **FC 512 -> BN -> ReLU -> Dropout 0.7 -> FC 512 -> BN -> ReLU -> Dropout 0.5**: the
-  classifier on top of the features. Dropout is heaviest here because the authors saw
-  over-fitting arise mostly in the FC layers.
-* **Output**: one logit per site; softmax + cross-entropy is `F.cross_entropy` in `train.py`.
+The parts, in plain words:
 
-Training (`train.py`): Adamax, lr 0.002, batch 128, 30 epochs (Table 1), categorical
-cross-entropy. The model sees the *validation* set after each epoch only to log it; the
-test set is evaluated once at the end with the final weights.
+- **Convolution (kernel 8).** A filter slides along the trace. It fires when a pattern of 8 consecutive directions appears, for example a burst of incoming cells after a short request. Later blocks see shrunk sequences, so they respond to larger structure.
+- **BatchNorm.** It rescales the activations of each mini-batch. Training is faster and more stable.
+- **ELU in block 1, ReLU after.** The input has negative values (incoming = -1). ReLU would zero every negative pre-activation. ELU keeps a smooth negative branch.
+- **Max pooling (size 8, stride 4).** It keeps the strongest response in each window. It also shrinks the length by about 4 per block, and it tolerates small shifts in time.
+- **Dropout.** It switches off random features during training. It is strongest (0.7 and 0.5) in the fully connected layers, where the authors saw most over-fitting.
+- **Output.** One **logit** (raw score) per site. The softmax lives in the loss, `F.cross_entropy` in `train.py`. The open-world code applies softmax itself.
 
-## 4. Why DF differs from the earlier CNN attack (AWF, Rimmer et al.), Sec. 5.3
+### Training (`train.py`)
 
-1. **Deeper basic block**: two convs per pool (VGG-style) rather than one, so the network
-   can be deeper without the sequence collapsing after a few pools.
-2. **Filters grow with depth** instead of a constant 32 everywhere.
-3. **ELU at the input side** instead of ReLU everywhere (sign information).
-4. **Dropout and BatchNorm placed as in modern vision nets**: AWF puts dropout directly on
-   the raw input, which can delete informative cells.
-5. **Fully-connected head** (two FC layers) before the output, instead of connecting the
-   last pooling layer straight to the classes.
+```text
+seed_everything(seed)                       # weights, dropout, shuffle
+train, valid, test = load_splits(npz, seed)
+model = DF(n_classes)
+opt = Adamax(model, lr=0.002)
+for epoch in 1..30:
+    shuffle train traces
+    for each batch of 128 (skip a batch of size 1):
+        loss = cross_entropy(model(batch), labels)
+        update model with opt
+    log valid accuracy and loss
+    log train accuracy on the first 10,000 train traces (eval mode)
+test_accuracy = accuracy(model, test)       # once, final weights
+save weights and metrics.json
+```
 
-The paper's claim is that these design choices (not just "using a CNN") explain DF's
-edge, especially against WTF-PAD.
+I take the final-epoch weights. I do not pick the best checkpoint, so the test set cannot leak into the choice. The Standard model is the one exception: it keeps the best validation epoch.
 
-## 5. Assumptions in DF's evaluation (what the course project will probe)
+## 4. Why DF beats the earlier CNN attack (Sec. 5.3)
 
-* **Closed world**: every test trace is from one of the monitored sites. (Open world is a
-  separate section in the paper; out of scope here.)
-* **Homepages only**: each trace is a visit to a site's front page, not a browsing session.
-* **Single-tab, one page load per trace**, cleanly segmented; the attacker knows where a trace
-  starts and ends.
-* **Same crawler, same time window, same machines, same Tor Browser version** for train and
-  test; sites were visited in interleaved batches precisely so train and test come from
-  the same period (Sec. 4). No concept drift between train and test.
-* **Balanced classes**: exactly 1,000 traces per site in the DF set (about 2,500 in AWF), each site equally likely. Real users
-  visit sites with very unequal frequency.
-* **Cleaned data**: corrupted/short traces (<50 packets) and sites with <1,000 good visits
-  were dropped; the 95 are survivors of an Alexa-top-100 crawl (AWF similarly uses popular sites).
-* **Large training set** (800 per site); the paper shows accuracy falls off with fewer.
-* **Test traces are drawn from the same random split as train**: with IID splitting,
-  near-duplicate loads of the same page on the same day can land on both sides.
-* **Only direction used**, trace truncated at 5000 cells.
+The earlier attack is AWF (Rimmer et al.). DF differs in five ways:
 
-## 6. Ambiguities in the paper and the choice made here
+1. Two convolutions per pooling step, not one. The network gets deeper without the sequence collapsing.
+2. The number of filters grows with depth (32 to 256), not a constant 32.
+3. ELU at the input side, not ReLU everywhere.
+4. Dropout and BatchNorm placed as in modern vision networks. AWF puts dropout on the raw input, which can delete useful cells.
+5. Two fully connected layers before the output.
 
-| Question | Choice | Why |
+The paper claims these choices, and not just "using a CNN", explain DF's edge against defenses such as WTF-PAD.
+
+## 5. Assumptions in DF's evaluation
+
+These are what the course project relaxes. Status shows where each stands.
+
+| Assumption | Meaning | Status |
 |---|---|---|
-| Table 1 says `[Filter, Pool, Stride] = [8, 8, 4]`, Fig. 8 gives conv kernel 8 and pool 8 but no strides or padding | conv stride 1; pool size 8 with **stride 4**; "same" padding for both | Matches the published layer sizes (4 pools -> 20 positions) and my recollection of the authors' Keras code; without stride 4 the flatten size would be far smaller. Padding follows Keras `same` semantics (`MaxPoolSame`, `padding="same"` conv). |
-| Which stride is the 4? | pooling stride | The conv stride is not otherwise mentioned. |
-| BN momentum / epsilon, weight init | Keras defaults (eps 1e-3, momentum 0.99 = PyTorch 0.01; Glorot uniform, zero bias) | Paper silent; original used Keras. |
-| Adamax betas / eps | PyTorch defaults | Paper gives only the lr. |
-| Loss | cross-entropy on softmax | "Softmax output"; loss not named. |
-| Dataset | AWF `tor_100w_2500tr.npz` (100 sites) instead of DF's 95-site set | DF's links are dead. Comparison to 98.3% is approximate. |
-| Split | One pool, stratified 8:1:1, seed 0 | Paper's proportions; the file has no predefined split. |
-| Which weights are tested | final epoch (30), no best-checkpoint selection | Avoids test-set or val-set selection effects; the paper's Fig. 4 reports per epoch count. |
-| Input values | `sign()` then int8 | The released data is already +-1/0 (int16); int8 halves memory (250k x 5000 = 1.25 GB). |
-| Mixed precision | not used | Fits in 4 GB at batch 128 in fp32 (see README for measured peak). |
-| Data shuffling / last partial batch | reshuffled each epoch; batches of one sample skipped | BatchNorm cannot train on one sample. |
+| Closed world | Every test trace is from a monitored site. | Relaxed: open world (`open-world.md`) |
+| Same time window | Train and test come from the same crawl period. | Relaxed: time drift (`open-world.md`, section 7) |
+| Balanced classes | Each site is equally likely. Real users are very unequal. | Not tested |
+| Large training set | 800 traces per site in the paper, 2,000 here. Accuracy falls with fewer. | Not tested |
+| IID split | Train and test are random cuts of one pool. Near-duplicate loads can land on both sides. | Not tested |
+| Homepages only | One front-page visit per trace, one tab, cleanly cut. | Not tested |
+| Clean data | Short traces (under 50 packets) and weak sites were dropped. | Not tested |
+| Direction only | Packet sizes and timing are ignored, traces cut at 5,000 cells. | Not tested |
 
-## 7. Follow-up ideas (not built)
+## 6. Ambiguities in the paper and my choices
 
-Other files on the same host (https://tor-wf-dl.distrinet-research.be/files/) that later phases
-would use. Not downloaded yet:
+| Question | My choice | Why |
+|---|---|---|
+| Table 1 gives `[8, 8, 4]` for filter, pool and stride. Fig. 8 gives no padding. | Conv stride 1. Pool size 8, stride 4. "same" padding for both. | This gives the published sizes (4 pools to 20 positions). It matches my memory of the authors' Keras code. |
+| BatchNorm epsilon and momentum, weight init | Keras defaults: eps 1e-3, momentum 0.01 in PyTorch terms, Glorot uniform, zero bias | The paper is silent, and the original used Keras. |
+| Adamax betas and epsilon | PyTorch defaults | The paper gives only the learning rate. |
+| Loss | Cross-entropy on softmax | The paper does not name the loss. |
+| Split | One pool, stratified 8:1:1 per seed | The file has no predefined split. |
+| Which weights I test | Final epoch | No checkpoint selection. |
+| Input type | `sign()` then int8 | The data is already +1, -1 and 0. int8 halves memory (250k x 5000 is 1.25 GB). |
+| Mixed precision | Not used | fp32 at batch 128 peaks at 1.1 GB, which fits in 4 GB. |
+| Last partial batch | Skipped if it has one sample | BatchNorm cannot train on one sample. |
 
-* `tor_open_400000w.npz`: open-world set (monitored sites plus a large unmonitored pool),
-  for the open-world / realistic base-rate experiment.
-* `tor_time_test*` files: traces collected days to weeks after the training crawl, for
-  time-drift (train early, test late) experiments.
+`MaxPoolSame` in `model.py` copies Keras `padding="same"`. It pads with minus infinity so that padding never wins the max.
 
-Ideas:
+## 7. Where the open questions went
 
-* **Open world with realistic base rates**: keep the 95 monitored classes, add the paper's
-  unmonitored traces, and report precision/recall as the unmonitored:monitored ratio grows
-  (the paper's 20,000 vs 9,500 test mix is a very high prior of monitored visits).
-* **Temporal split** instead of IID (train on early visits, test on late ones).
-* **Fewer training traces per site**, and **class-imbalanced** test sets.
-* **Truncation sensitivity**: shorter inputs (500-2000 cells) to see how early the page is
-  identifiable.
-* **Cross-dataset test**: train on this crawl, test on another public Tor dataset.
-* **Per-class error analysis** to see which sites are confusable.
+The ideas I listed in the first version of this note are now mostly done or planned:
+
+- Open world with realistic base rates: done. See `open-world.md`.
+- Time-based split: done. See `open-world.md`, section 7.
+- Fewer training traces, imbalanced test sets, shorter inputs, cross-dataset test, per-site error analysis: not started. `README.md` ranks them under "What to do next".
