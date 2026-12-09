@@ -72,7 +72,7 @@ The files `docs/open-world.md`, `docs/results.md`, `docs/leakage.md` and `docs/f
 - `docs/open-world.md`: the Standard model, the decision rule, the scoring, the choice of tau, precision, numerical care.
 - `docs/results.md`: closed world, open world, drift, per-site errors, Drift90.
 - `docs/leakage.md`: definitions and results of the leakage metrics, closed world and open world.
-- `docs/full-report.md`: the consolidated report (the HTML page is built from it).
+- `docs/full-report.md`: the consolidated report. `docs/full-report.html` is the same template as a page with the placeholders unfilled (`python -m df_repro.report --template-html`). The filled page is `runs/v2/report/full-report.html`.
 - `docs/df-notes.md`: the DF paper and model, stage by stage.
 
 ## Module map

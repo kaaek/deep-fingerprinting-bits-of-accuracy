@@ -269,7 +269,13 @@ def main():
     ap = argparse.ArgumentParser(description="fill the docs with the numbers of a run")
     ap.add_argument("--root", default="runs/v2")
     ap.add_argument("--docs", help="folder with the template docs (default: docs/ of the repository)")
+    ap.add_argument("--template-html", action="store_true",
+                    help="only rewrite docs/full-report.html from the template, placeholders left unfilled (no run needed)")
     a = ap.parse_args()
+    if a.template_html:
+        d = Path(a.docs) if a.docs else docs_dir()
+        (d / "full-report.html").write_text(page((d / "full-report.md").read_text(), "Deep Fingerprinting: reproduction, open world, drift and leakage"))
+        return
     r = Path(a.root) / "results"
     summary, ps, leak = (json.loads((r / n).read_text()) for n in ("summary.json", "persite.json", "leakage.json"))
     build(a.root, summary, ps, leak, a.docs)

@@ -1,141 +1,86 @@
-<!DOCTYPE html>
-<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>What survives of Deep Fingerprinting when I relax its test assumptions</title><style>
-:root{--navy:#1b365d;--brick:#9c2f2f;--grey:#6b7280;--ink:#1f2933;--rule:#c9ced6;--paper:#fbfaf7}
-*{box-sizing:border-box;border-radius:0}
-body{margin:0;background:var(--paper);color:var(--ink);font:17px/1.65 'IBM Plex Serif',Georgia,'Times New Roman',serif}
-main{max-width:44rem;margin:0 auto;padding:3rem 1.2rem 5rem}
-h1,h2,figcaption,table,.mono,svg text{font-family:'IBM Plex Sans','Helvetica Neue',Arial,sans-serif}
-h1{font-size:2rem;line-height:1.2;margin:0 0 .3rem;color:var(--navy)}
-h2{font-size:1.25rem;margin:2.6rem 0 .6rem;color:var(--navy);border-bottom:1px solid var(--rule);padding-bottom:.25rem}
-p{margin:.8rem 0}
-.byline{font-family:'IBM Plex Sans',Arial,sans-serif;color:var(--grey);font-size:.9rem;margin:0 0 2rem}
-code,.mono{font-family:'IBM Plex Mono',Menlo,Consolas,monospace;font-size:.88em}
-figure{margin:1.6rem 0}
-figcaption{font-size:.85rem;color:var(--grey);margin-top:.4rem}
-svg,img{width:100%;height:auto;display:block}
-svg text{font-size:12px;fill:var(--ink)}
+<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Deep Fingerprinting: reproduction, open world, drift and leakage</title><style>
+body{margin:0;background:#fbfaf7;color:#1f2933;font:17px/1.65 Georgia,'Times New Roman',serif}
+main{max-width:46rem;margin:0 auto;padding:3rem 1.2rem 5rem}
+h1,h2,h3,table,figcaption{font-family:'Helvetica Neue',Arial,sans-serif}
+h1{font-size:2rem;line-height:1.2;color:#1b365d}
+h2{font-size:1.3rem;margin:2.4rem 0 .6rem;color:#1b365d;border-bottom:1px solid #c9ced6;padding-bottom:.25rem}
+h3{font-size:1.05rem;margin:1.6rem 0 .4rem;color:#1b365d}
+code,pre{font-family:Menlo,Consolas,monospace;font-size:.88em;background:#f0eee8}
+pre{padding:.7rem;overflow-x:auto}
+img{width:100%;height:auto;display:block}
 table{border-collapse:collapse;width:100%;font-size:.88rem;margin:1.2rem 0}
-caption{text-align:left;color:var(--grey);font-size:.85rem;padding-bottom:.4rem}
-th,td{padding:.35rem .5rem;text-align:right;border-bottom:1px solid var(--rule)}
+th,td{padding:.35rem .5rem;text-align:right;border-bottom:1px solid #c9ced6}
 th:first-child,td:first-child{text-align:left}
-thead th{border-top:2px solid var(--ink);border-bottom:1px solid var(--ink);font-weight:600}
-tbody tr:last-child td{border-bottom:2px solid var(--ink)}
-.scroll{overflow-x:auto}
-pre{background:#f1efe9;padding:.8rem;overflow-x:auto}li{margin:.3rem 0}</style></head><body><main>
-<h1>What survives of Deep Fingerprinting when I relax its test assumptions</h1>
-<p>This is my EECE 635 course project. I reproduce the Deep Fingerprinting (DF) attack, I test it under three relaxed assumptions, and I measure how many bits it leaks about the visited site. This report collects everything I have done so far in one place.</p>
-<p><strong>Where the numbers come from.</strong> Every number is read from a results file or from an existing doc. The accuracy, open-world, drift and Drift90 numbers come from <code>docs/results.md</code>, which cites <code>runs/*.json</code>. The leakage numbers come from <code>runs/leakage.json</code>, the file that <code>docs/leakage.md</code> is written from. The project's own <code>runs/</code> folder lacks that file, so I read it from <code>/home/khalil/Data/firstmate/data/df-leakage-metrics/runs/</code>. I checked the headline values against <code>leakage.json</code>, <code>crossdata.json</code>, <code>multiseed.json</code> and <code>drift.json</code> with a script. Unless I say otherwise, values are means over seeds 0, 1 and 2.</p>
+thead th{border-top:2px solid #1f2933;border-bottom:1px solid #1f2933}
+</style></head><body><main><h1>What survives of Deep Fingerprinting when I relax its test assumptions</h1>
+<p>EECE 635 course project. Every number in this report is a placeholder like <code>{{closed.acc}}</code>. The pipeline fills it from the saved scores of one run (<code>python -m df_repro.report</code>), so each number comes from a result file. The filled copy and its figures are in <code>runs/&lt;root&gt;/report/</code>.</p>
 <h2>1. The question</h2>
-<p>DF reports 98.3% accuracy. It gets that number in a friendly setting. Every test visit is to a site the attacker trained on, and the test traffic comes from the same crawl as the training traffic.</p>
-<p>I ask how the number changes when I remove these favours one at a time. I call each removal a <strong>relaxation</strong>. I did three:</p>
-<ol><li><strong>Open world.</strong> The user also visits sites the attacker never saw. Those visits are far more common than the monitored ones.</li><li><strong>Time drift.</strong> I test on traces collected 10 days to 6 weeks after the training crawl.</li><li><strong>Cross-crawl.</strong> I test the same models on a different Tor crawl (NetCLR Drift90), with no retraining.</li></ol>
-<p>I also looked at which sites carry the errors. That is not a relaxation, because it only reads the saved scores. Last, I connect the results to the course: I ask how many bits the traces leak, and not only how often DF is right.</p>
+<p>Deep Fingerprinting (DF, Sirinam, Imani, Juarez and Wright, CCS 2018) is a website fingerprinting attack. The attacker watches the encrypted Tor traffic of a user and guesses which website the user visited. A convolutional network does the guessing from the direction of each packet.</p>
+<p>DF reports 98.3% accuracy in a friendly setting. Every test visit goes to a site the attacker trained on, and the test traffic comes from the same crawl as the training traffic. I ask how the result changes when I remove these favours one at a time. I call each removal a relaxation. I run three seeds (0, 1 and 2) of every experiment, and I give the mean over seeds. The standard deviation over seeds is in the filled tables.</p>
 <h2>2. DF and the closed-world reproduction</h2>
 <h3>2.1 The attack</h3>
-<p>A website fingerprinting attacker watches the encrypted traffic between a Tor user and the entry relay. The attacker cannot read the content. One page load is one <strong>trace</strong>, and DF keeps only the direction of each packet (+1 outgoing, -1 incoming). Each trace is cut or padded to 5,000 cells.</p>
-<p>A CNN maps the trace to one of N sites. It has four convolution blocks (32, 64, 128 and 256 filters), two fully connected layers and one output per site. It trains with cross-entropy, the Adamax optimizer, a learning rate of 0.002, a batch of 128 and 30 epochs. The stage-by-stage description is in <code>docs/df-notes.md</code>.</p>
+<p>A trace is a list of 5,000 cells with value +1 (outgoing packet), -1 (incoming packet) or 0 (padding). The network has four convolution blocks and fully connected layers (<code>model.py</code>). I train it with Adamax, learning rate 0.002, batch size 128 and 30 epochs, as in Table 1 of the paper.</p>
 <h3>2.2 Data</h3>
-<p>DF's own dataset is no longer downloadable. I use the public KU Leuven (AWF) dataset of Rimmer et al. instead.</p>
-<div class="scroll"><table><thead><tr><th></th><th>DF paper</th><th>This project</th></tr></thead><tbody><tr><td>Sites</td><td>95</td><td>100</td></tr><tr><td>Traces per site</td><td>1,000</td><td>about 2,500</td></tr><tr><td>Total traces</td><td>95,000</td><td>249,983</td></tr><tr><td>Split</td><td>8:1:1</td><td>199,983 / 25,000 / 25,000</td></tr></tbody></table></div>
-<p>The crawls, the site lists and the Tor Browser versions differ. So the two accuracies are close but they are not the same experiment.</p>
+<p>The authors' own dataset is no longer available, so I use the public AWF data of Rimmer et al.: 100 monitored sites with about 2,500 traces each (249,983 traces in all). For each seed I split the traces 8:1:1 into training, validation and test traces, per site.</p>
 <h3>2.3 Result</h3>
-<div class="scroll"><table><thead><tr><th></th><th>Seed 0</th><th>Seed 1</th><th>Seed 2</th><th>Mean ± std</th></tr></thead><tbody><tr><td>Closed-world test accuracy</td><td>99.61%</td><td>99.43%</td><td>99.52%</td><td>99.52% ± 0.09 pts</td></tr></tbody></table></div>
-<p>The DF paper reports 98.3%. My number is higher, but I do not read that as "better than the paper". I train on 2,000 traces per site and the paper used 800. My split is also random over one pool, so near-duplicate loads can fall on both sides. I did not test whether these explain the gap.</p>
-<p>Each seed trained from scratch, and each run took about 75 minutes on an RTX 3050 Laptop GPU. I use the final-epoch weights, so the test set does not influence any choice.</p>
+<p>In the closed world the network has 100 outputs and the answer is the arg-max. The test accuracy is {{closed.acc}} ± {{closed.acc.sd}} points on {{closed.n_test}} test traces per seed. The paper reports 98.3% on its own dataset, so the two numbers are close but not from the same experiment.</p>
+<p><a href="figures/fig01_guessing_curve.pdf"><img src="figures/fig01_guessing_curve.png" alt="Guessing curve"></a></p>
+<p><em>Figure 1. Closed world: probability that the true site is among the k best guesses.</em></p>
 <h2>3. Relaxation 1: open world</h2>
 <h3>3.1 Method</h3>
-<p>I use the closed-world weights with no retraining. The rule is simple. If the largest softmax probability is below a threshold tau, I answer "unmonitored". I pick tau on validation data as the smallest value with a validation false positive rate (FPR) of at most 1%. I report on test data: 25,000 monitored traces and 319,991 unmonitored traces per seed. The unmonitored traces come from a pool of 399,989 traces, one per site.</p>
-<p>I also trained DF's own open-world model, which I call the Standard model. It is the same network with 101 outputs, and the extra output means "unmonitored". It saw 71,109 unmonitored traces in training, and the threshold method saw none.</p>
-<h3>3.2 Base rate and precision</h3>
-<p>TPR and FPR are measured inside each group, so adding more traffic of the other group does not change them. Precision mixes the groups, so it does change:</p>
-<pre><code>precision = TPR / (TPR + ratio * FPR)      ratio = unmonitored visits per monitored visit</code></pre>
-<p>I do not build test sets with these ratios. I measure TPR and FPR once and apply the formula, so the 100:1 and 1000:1 values are estimates.</p>
-<div class="scroll"><table><thead><tr><th>Method</th><th>TPR</th><th>FPR</th><th>Precision 1:1</th><th>10:1</th><th>100:1</th><th>1000:1</th></tr></thead><tbody><tr><td>Threshold, tau for 1% validation FPR</td><td>92.8%</td><td>1.04%</td><td>98.9%</td><td>89.9%</td><td>47.1%</td><td>8.2%</td></tr><tr><td>Standard, arg-max</td><td>99.4%</td><td>2.01%</td><td>98.0%</td><td>83.2%</td><td>33.1%</td><td>4.7%</td></tr><tr><td>Standard, tau for 1% validation FPR</td><td>99.1%</td><td>1.03%</td><td>99.0%</td><td>90.5%</td><td>49.0%</td><td>8.8%</td></tr></tbody></table></div>
-<figure><img src="figures/open_world.png" alt="Open-world result"><figcaption>Figure 1. Precision against base rate (left) and precision against recall (right), seed 0 on the full pool. Dashed lines are the Standard model.</figcaption></figure>
-<h3>3.3 What I read from it</h3>
-<p>At a 1% false positive rate the attack looks strong. The threshold method keeps a TPR of 92.8%. But at 100:1 fewer than half of the alarms are correct, and at 1000:1 about 1 in 12 is.</p>
-<p>A common cutoff such as 0.99 does not help. On seed 0 it still flags 18.72% of unmonitored traces. Only a tau very close to 1 brings the FPR down to 1%. The selected tau is about 0.999996.</p>
-<p>The Standard model flags almost every monitored visit at arg-max. It also raises about twice as many false alarms as the threshold method. With its own tau for 1% FPR its precision is slightly higher than the threshold method. I keep in mind that it saw unmonitored traces in training.</p>
-<p>92 of the 100 monitored sites also appear in the pool. On the old 100,000-trace run this changed the false alarms by 16 out of 844 (FPR 1.055% against 1.035%). I ignore it.</p>
+<p>In the open world most visits go to sites the attacker does not monitor. I use the Standard model of the paper: a network with 101 outputs, the 100 monitored sites and one class "unmonitored". I train it on monitored traces plus a share of an unmonitored pool of 399,989 traces. The training code is the closed-world code.</p>
+<p>The decision rule is the one in Sec. 5.7 of the paper. Let k be the arg-max over the 101 outputs and p_k its probability. If k is a site and p_k is greater than tau, the guesser answers site k. Otherwise it answers "unmonitored". Plain arg-max is the case tau = 0.</p>
+<p>The paper scores a trace as monitored or not. I score the answer itself, and this is my own change. The answer set is the 100 sites plus "unmonitored". A monitored trace gets the right site, a wrong site, or "unmonitored". An unmonitored trace is rejected or raises a false alarm (it gets any site).</p>
+<ul><li>True positive rate (TPR): the share of monitored traces answered with the right site. I call it the strict TPR.</li><li>Detection rate: the share of monitored traces answered with any site. This is the TPR of the paper.</li><li>False positive rate (FPR): the share of unmonitored traces answered with any site.</li><li>ROC curve: the plot of TPR against FPR as tau moves.</li><li>Base rate r: the number of unmonitored visits for each monitored visit.</li><li>Precision: the share of site answers that are right. At base rate r, strict precision is strict TPR / (detection rate + r x FPR). The paper-style detection precision is detection rate / (detection rate + r x FPR).</li></ul>
+<p>I compute precision from the measured rates. I did not build a test set at each base rate.</p>
+<h3>3.2 Choosing tau</h3>
+<p>This is the Neyman-Pearson idea from class: maximize the detection under a cap on the false alarms. A false alarm has probability FPR. A misdetection is a monitored visit with no site answer, and the detection rate is 1 minus its probability. A higher tau lowers both FPR and TPR, so the cap has a real cost.</p>
+<p>I take the smallest tau whose FPR on the validation traces is at most {{ow.fpr_cap}}. The cap is my choice, not the paper's. I choose tau once per seed on validation traces and I evaluate on the test traces at that fixed tau. The chosen tau is {{ow.tau.s0}}, {{ow.tau.s1}} and {{ow.tau.s2}}.</p>
+<p>p_k is very close to 1 at this tau, so I compare z = log(p_k / (1 - p_k)) in float64 and not p_k in float32. A float32 comparison would change {{f32.answers_changed}} answers (by seed). {{f32.verdict}}</p>
+<p><a href="figures/fig07_tau_tuning.pdf"><img src="figures/fig07_tau_tuning.png" alt="Tuning tau"></a></p>
+<p><em>Figure 7. Validation FPR and strict TPR against 1 - tau. Dots mark the chosen tau.</em></p>
+<h3>3.3 Result</h3>
+<table><thead><tr><th>Rule</th><th>Strict TPR</th><th>Detection rate</th><th>Misidentified</th><th>Called unmonitored</th><th>FPR</th></tr></thead><tbody><tr><td>Arg-max (tau = 0)</td><td>{{am.strict_tpr}}</td><td>{{am.detection}}</td><td>{{am.misidentified}}</td><td>{{am.called_unmonitored}}</td><td>{{am.fpr}}</td></tr><tr><td>Chosen tau</td><td>{{ow.strict_tpr}}</td><td>{{ow.detection}}</td><td>{{ow.misidentified}}</td><td>{{ow.called_unmonitored}}</td><td>{{ow.fpr}}</td></tr></tbody></table>
+<table><thead><tr><th>Precision at base rate</th><th>1:1</th><th>10:1</th><th>100:1</th><th>1000:1</th></tr></thead><tbody><tr><td>Strict, chosen tau</td><td>{{ow.prec.strict.1}}</td><td>{{ow.prec.strict.10}}</td><td>{{ow.prec.strict.100}}</td><td>{{ow.prec.strict.1000}}</td></tr><tr><td>Detection precision, chosen tau</td><td>{{ow.prec.det.1}}</td><td>{{ow.prec.det.10}}</td><td>{{ow.prec.det.100}}</td><td>{{ow.prec.det.1000}}</td></tr></tbody></table>
+<p><a href="figures/fig03_roc.pdf"><img src="figures/fig03_roc.png" alt="ROC curve"></a></p>
+<p><em>Figure 3. Strict TPR (solid) and detection rate (dashed) against FPR on the test traces.</em></p>
+<p><a href="figures/fig04_precision_vs_tpr.pdf"><img src="figures/fig04_precision_vs_tpr.png" alt="Precision against TPR"></a></p>
+<p><em>Figure 4. Strict precision against strict TPR, one curve per base rate.</em></p>
+<p><a href="figures/fig05_precision_vs_base_rate.pdf"><img src="figures/fig05_precision_vs_base_rate.png" alt="Precision against base rate"></a></p>
+<p><em>Figure 5. Precision against base rate at the chosen tau.</em></p>
+<p><a href="figures/fig06_outcomes.pdf"><img src="figures/fig06_outcomes.png" alt="Outcomes"></a></p>
+<p><em>Figure 6. What the guesser answers at the chosen tau.</em></p>
+<p>Precision falls as the base rate falls, even with the FPR capped. A small FPR still gives many false alarms when unmonitored visits are far more common than monitored ones.</p>
 <h2>4. Relaxation 2: time drift</h2>
-<h3>4.1 Method</h3>
-<p>The test files are <code>tor_time_test{10d,2w,4w,6w}_200w_100tr.npz</code>, from later crawls. I keep the traces of the monitored sites, which are 96 of the 100. The age is the file name, counted from the training crawl.</p>
-<p>The 3-day file is byte-identical to the training crawl. All 9,600 of its traces occur in the training file, so I exclude it. In the other files I dropped 120, 95, 87 and 96 traces that were exact duplicates of training traces.</p>
-<h3>4.2 Result</h3>
-<div class="scroll"><table><thead><tr><th>Age</th><th>Traces</th><th>Closed-world accuracy</th><th>Right site above tau</th><th>Standard, right site (arg-max)</th><th>Standard calls "unmonitored"</th></tr></thead><tbody><tr><td>10 days</td><td>9,480</td><td>98.77% ± 0.16</td><td>86.56% ± 0.98</td><td>97.45% ± 0.39</td><td>2.12% ± 0.37</td></tr><tr><td>2 weeks</td><td>9,505</td><td>94.54% ± 0.47</td><td>74.12% ± 1.08</td><td>92.45% ± 0.56</td><td>6.59% ± 0.47</td></tr><tr><td>4 weeks</td><td>9,513</td><td>91.78% ± 0.25</td><td>66.94% ± 1.47</td><td>87.57% ± 0.49</td><td>10.77% ± 0.94</td></tr><tr><td>6 weeks</td><td>9,321</td><td>90.59% ± 0.39</td><td>64.95% ± 1.93</td><td>86.59% ± 0.76</td><td>11.16% ± 0.98</td></tr></tbody></table></div>
-<p>"Right site above tau" counts a trace only when its confidence is at least tau and its predicted site is correct.</p>
-<figure><img src="figures/drift_accuracy.png" alt="Accuracy under drift"><figcaption>Figure 2. Accuracy against the age of the test traces (mean of 3 seeds).</figcaption></figure>
-<h3>4.3 What I read from it</h3>
-<p>Closed-world accuracy falls from 99.5% to 90.6% after 6 weeks. The threshold method loses much more, because the model also gets less sure. After 6 weeks only 65% of the traces get the right site above tau.</p>
-<p>The Standard model degrades a little less. But it calls 11% of the monitored traces "unmonitored" at 4 and 6 weeks. This is a test on traces at most 6 weeks old, so it says little about longer gaps.</p>
+<p>I test on traces of the same sites collected 10 days, 2 weeks, 4 weeks and 6 weeks after the training crawl. I remove every trace that is an exact copy of a training trace. The file for 3 days is identical to the training crawl, so I leave it out.</p>
+<p>The closed-world accuracy is {{drift.closed.same}} on the same crawl, then {{drift.closed.10d}}, {{drift.closed.2w}}, {{drift.closed.4w}} and {{drift.closed.6w}} at the four ages.</p>
+<p><a href="figures/fig08_drift_accuracy.pdf"><img src="figures/fig08_drift_accuracy.png" alt="Accuracy against age"></a></p>
+<p><em>Figure 8. Closed-world accuracy against the age of the test traces.</em></p>
+<p>The drift files hold only monitored sites, so there is no FPR. I run the Standard model at the tau of the same seed. At 6 weeks it answers the right site for {{drift.std.6w.right}} of the traces, a wrong site for {{drift.std.6w.wrong}}, and "unmonitored" for {{drift.std.6w.called}}.</p>
+<p><a href="figures/fig09_drift_standard.pdf"><img src="figures/fig09_drift_standard.png" alt="Standard model under drift"></a></p>
+<p><em>Figure 9. Standard model at the fixed tau: right site, wrong site and called unmonitored, by age.</em></p>
 <h2>5. Relaxation 3: another crawl (Drift90)</h2>
-<h3>5.1 Method</h3>
-<p>I test the same trained models on the NetCLR "Drift90" crawl (Bahramali, Bozorgi, Houmansadr, CCS 2023). I do no retraining and no fitting. The file has 93 sites, and 57 of them are among my 100 monitored sites, matched by name. I keep their traces and drop the rest.</p>
-<p>The file has two test sets that I keep apart. Per the NetCLR paper, "superior" traces come from fast downloads (at least 40 kB/s) and "inferior" ones from slower downloads.</p>
-<div class="scroll"><table><thead><tr><th>Test set</th><th>Traces in file</th><th>Traces kept (57 shared sites)</th></tr></thead><tbody><tr><td>Superior</td><td>21,430</td><td>15,382</td></tr><tr><td>Inferior</td><td>6,882</td><td>5,450</td></tr></tbody></table></div>
-<h3>5.2 Result</h3>
-<div class="scroll"><table><thead><tr><th>Test set</th><th>100 classes</th><th>57 shared classes only</th><th>Predicted a site not in Drift90</th><th>Mean max softmax</th><th>Right site above tau</th></tr></thead><tbody><tr><td>Superior</td><td>2.32% ± 0.13 pts</td><td>2.97% ± 0.07 pts</td><td>28.3% ± 4.4 pts</td><td>0.64 ± 0.05</td><td>0.00%</td></tr><tr><td>Inferior</td><td>1.85% ± 0.39 pts</td><td>2.98% ± 0.41 pts</td><td>41.4% ± 2.4 pts</td><td>0.60 ± 0.05</td><td>0.00%</td></tr></tbody></table></div>
-<p>"57 shared classes only" takes the arg-max over the logits of the 57 shared classes and ignores the other 43. Chance is 1% over 100 classes and about 1.8% over 57.</p>
-<figure><img src="figures/crossdata_accuracy.png" alt="Accuracy on the same crawl, 6 weeks later and on Drift90"><figcaption>Figure 3. Accuracy on the AWF test split, on AWF traces 6 weeks later and on Drift90 (mean of 3 seeds, bars show one standard deviation).</figcaption></figure>
-<p>On superior traces 30 of 57 sites score exactly 0%, and only 3 sites reach 10%. The best sites are amazon.com (36.8%), exoclick.com (34.8%) and zippyshare.com (21.9%).</p>
-<h3>5.3 What I read from it</h3>
-<p>The models do not transfer. Accuracy is within about 1 point of chance on superior traces. Using only the shared logits helps by about one point, so the loss is not only the 43 missing classes. The mean max softmax is still about 0.6, so the confidence does not warn about the errors.</p>
-<p>I cannot say why. The crawls are more than 5 years apart. The browser changed from Tor Browser 6.5 to 11.0.10. Drift90 also estimates cells from TLS record lengths, so the traces look different at the cell level. I cannot separate these causes. This is a cross-crawl test and not a larger time-drift test. A fair control would train on Drift90 and test on AWF, and I did not run it.</p>
+<p>I test the closed-world models on the NetCLR Drift90 crawl, with no retraining. I keep the traces of the sites shared with my 100 monitored sites. The model keeps its 100 outputs, so the accuracy is the 100-class accuracy and chance is 1%. The accuracy is {{d90.superior}} on the superior set and {{d90.inferior}} on the inferior set.</p>
+<p><a href="figures/fig10_drift90_accuracy.pdf"><img src="figures/fig10_drift90_accuracy.png" alt="Drift90 accuracy"></a></p>
+<p><em>Figure 10. Accuracy on the same crawl, six weeks later, and on the two Drift90 sets.</em></p>
+<p>This test mixes real change with other differences: the crawl is years later, the browser version differs and the cells are estimated in another way. I call it a cross-crawl test. <code>results.md</code> lists the caveats.</p>
 <h2>6. Per-site analysis</h2>
-<p>I ask whether the decoder is about equally accurate on all 100 sites, or whether a few sites carry most of the errors. I answer it offline from the saved scores, so no model and no GPU is involved. The "worst k sites" are the k sites with the most errors in that seed. The "chance" value is the share I would get if the same number of errors fell on random sites. Errors are rare, so even random errors pile up a little, and chance is the fair comparison.</p>
-<h3>6.1 Closed world</h3>
-<div class="scroll"><table><thead><tr><th></th><th>Mean ± std over seeds</th></tr></thead><tbody><tr><td>Errors (of 25,000)</td><td>120 ± 22.5</td></tr><tr><td>Sites with at least one error</td><td>57.3 ± 5.5</td></tr><tr><td>Share of errors from the worst 5 sites</td><td>35.4% ± 1.5 pts (chance 16.1%)</td></tr><tr><td>Share of errors from the worst 10 sites</td><td>47.2% ± 0.6 pts (chance 28.3%)</td></tr></tbody></table></div>
-<p>The errors are concentrated, but not wildly. 96 of the 100 sites have a mean recall of at least 99%.</p>
-<p>One pair stands out. The decoder calls dictionary.com "thesaurus.com" 18, 32 and 28 times in seeds 0, 1 and 2. That is 22% of all errors on average. The reverse mistake is rarer (4, 6 and 3 times). Mean recall of dictionary.com is 89.60% ± 2.88 pts.</p>
-<p>Only the top two sites repeat across seeds. The sites in the worst 10 of all three seeds are dictionary.com and thesaurus.com. The Spearman correlation of per-site error counts between two seeds is 0.15, 0.02 and 0.16. So I trust the dictionary and thesaurus finding and I do not trust the order of the other sites.</p>
-<h3>6.2 Open world, threshold method</h3>
-<div class="scroll"><table><thead><tr><th></th><th>Mean ± std over seeds</th><th>Chance</th></tr></thead><tbody><tr><td>Misses from the worst 5 sites</td><td>29.1% ± 4.1 pts</td><td>7.5%</td></tr><tr><td>False alarms from the worst 5 sites</td><td>54.7% ± 3.4 pts</td><td>6.8%</td></tr><tr><td>False alarms from the worst 10 sites</td><td>72.2% ± 1.9 pts</td><td>13.1%</td></tr></tbody></table></div>
-<p>False alarms are much more concentrated than closed-world errors. One site, abs-cbn.com, takes 19% of all false alarms (640 of 3,334 per seed). At a 100:1 ratio, an alarm for abs-cbn.com is right only 5.30% of the time. The sites with the most false alarms are the same across seeds: 9gag.com, abs-cbn.com, gamepedia.com, google.com and steampowered.com are in all three worst-10 lists.</p>
-<p>The most missed site is dictionary.com, with a miss rate of 81.60%. The model is torn between the two labels, so its confidence is low and the threshold rejects most of its traces. spotscenered.info is missed 58.13% of the time and also attracts many false alarms.</p>
-<figure><img src="figures/persite_error_share.png" alt="Share of errors from the worst k sites"><figcaption>Figure 4. Share of errors from the worst k sites, against the chance level.</figcaption></figure>
-<h3>6.3 Time drift</h3>
-<p>A site "falls" when its recall at an age is below 90%. Using the mean recall over the seeds, 20 sites fall at some age and 80 never do.</p>
-<div class="scroll"><table><thead><tr><th>Age</th><th>Worst 5 share (chance)</th><th>Sites below 90% recall</th></tr></thead><tbody><tr><td>10 days</td><td>60.1% (16.6%)</td><td>2.0</td></tr><tr><td>2 weeks</td><td>70.9% (10.2%)</td><td>8.0</td></tr><tr><td>4 weeks</td><td>51.5% (9.2%)</td><td>13.7</td></tr><tr><td>6 weeks</td><td>51.5% (9.1%)</td><td>15.3</td></tr></tbody></table></div>
-<p>The drift is very uneven. At 6 weeks the worst 5 sites still hold 51.5% of the errors, where chance would give 9.1%. The first sites to fall are nih.gov and ntd.tv at 10 days. Then 9gag.com, naver.com and five other sites fall at 2 weeks.</p>
-<p>The weak sites are not the same at every age. The worst 10 at 10 days and at 6 weeks share 2 sites (chance 1). Within one age the seeds agree well. I expect the sites that fall to be the ones whose pages changed, but I did not test that.</p>
-<figure><img src="figures/persite_drift.png" alt="Per-site drift"><figcaption>Figure 5. Share of errors from the worst 5 sites at each age.</figcaption></figure>
+<p>The per-site analysis is not a relaxation. It reads the saved scores and asks which sites cause the errors. The worst 5 sites carry {{ps.top5}} of the closed-world errors, and an even spread would give {{ps.even5}}. The most common confusion is {{ps.pair}}.</p>
+<p><a href="figures/fig02_error_concentration.pdf"><img src="figures/fig02_error_concentration.png" alt="Error concentration"></a></p>
+<p><em>Figure 2. Share of all closed-world errors from the worst k sites, against an even spread.</em></p>
+<p><a href="figures/fig11_drift_error_share.pdf"><img src="figures/fig11_drift_error_share.png" alt="Drift error share"></a></p>
+<p><em>Figure 11. Share of the errors from the worst 5 sites at each age, against chance.</em></p>
 <h2>7. The information-theory view</h2>
-<h3>7.1 Question and definitions</h3>
-<p>Accuracy says how often DF is right. It does not say how much the trace tells the attacker. In EECE 635 I studied entropy, mutual information, guessing and maximal leakage, so I use them here. The full definitions, the method and the tables are in <code>docs/leakage.md</code>. I keep them short.</p>
-<p>Let X be the visited site, uniform over M sites. Let Y be the trace. All logs are base 2, so the unit is the bit and the most that can leak is log2 M. For M = 100 that is 6.64 bits.</p>
-<ul><li><strong>Mutual information</strong> I(X;Y) is the bits the trace gives about the site. I compute three lower bounds: Fano, cross-entropy and plug-in.</li><li><strong>Maximal leakage</strong> L(X→Y) = log2 Σ_x̂ max_x C[x, x̂], on the confusion matrix C. It is at least I(X;Y).</li><li><strong>Guessing entropy</strong> is the mean rank of the true site in the softmax ranking.</li></ul>
-<p>Every value is a lower bound. It comes from a finite test set and one guesser, which is DF. I average every quantity per site first, so the prior is uniform. I use 1000 stratified bootstrap samples for intervals.</p>
-<h3>7.2 Bits leaked in each setting</h3>
-<div class="scroll"><table><thead><tr><th>Setting</th><th>M</th><th>Fano</th><th>Cross-entropy</th><th>Plug-in</th><th>log2(M · acc)</th><th>Maximal leakage</th><th>Share of log2 M</th></tr></thead><tbody><tr><td>Closed world</td><td>100</td><td>6.57</td><td>6.61</td><td>6.60</td><td>6.64</td><td>6.64</td><td>99.9%</td></tr><tr><td>Drift, 10 days</td><td>96</td><td>6.41</td><td>6.50</td><td>6.51</td><td>6.57</td><td>6.57</td><td>99.7%</td></tr><tr><td>Drift, 2 weeks</td><td>96</td><td>5.93</td><td>6.11</td><td>6.34</td><td>6.50</td><td>6.51</td><td>98.8%</td></tr><tr><td>Drift, 4 weeks</td><td>96</td><td>5.64</td><td>5.92</td><td>6.17</td><td>6.46</td><td>6.46</td><td>98.1%</td></tr><tr><td>Drift, 6 weeks</td><td>95</td><td>5.51</td><td>5.71</td><td>6.14</td><td>6.43</td><td>6.43</td><td>97.9%</td></tr><tr><td>Drift90 superior</td><td>57</td><td>0.01</td><td>0.00</td><td>2.11</td><td>0.81</td><td>3.70</td><td>63.3%</td></tr><tr><td>Drift90 inferior</td><td>57</td><td>0.00</td><td>0.00</td><td>1.87</td><td>0.58</td><td>3.55</td><td>60.9%</td></tr></tbody></table></div>
-<figure><img src="figures/leak_bits_by_setting.png" alt="Bits leaked per setting"><figcaption>Figure 6. The bound chain per setting for the closed-world model. The dashed line is log2 M.</figcaption></figure>
-<p>In the closed world the models leak almost all of the 6.64 bits. The guessing entropy is 1.04, against 50.5 for a blind guess. The Standard model gives the same values within 0.01 bits.</p>
-<h3>7.3 Bound ordering</h3>
-<p>For the confusion matrix of any guesser, Fano ≤ plug-in ≤ maximal leakage, and log2(M · acc) ≤ maximal leakage. These held in every setting and seed. The order plug-in ≤ log2(M · acc) is not an identity. It fails when the errors are systematic, and Drift90 shows this: the plug-in is 2.11 bits and log2(M · acc) is 0.81 bits.</p>
-<p>The cross-entropy bound has no fixed order against the others. Under drift it falls faster than the accuracy-based ones. After 6 weeks the maximal leakage is 6.43 bits, but the cross-entropy bound has fallen from 6.61 to 5.71 bits. The top-5 accuracy is still 96.2%. So the softmax gets worse faster than the ranking does.</p>
-<figure><img src="figures/leak_vs_age.png" alt="Leakage against age"><figcaption>Figure 7. Maximal leakage and the cross-entropy bound against the age of the test traces.</figcaption></figure>
-<h3>7.4 Base-rate sensitivity</h3>
-<p>Precision depends on the base rate, and maximal leakage does not. Precision of the threshold method falls from 98.9% at 1:1 to 47.1% at 100:1 and 8.2% at 1000:1. The maximal leakage of the closed-world confusion matrix is 6.64 bits at every base rate, because the formula does not use the prior over sites.</p>
-<p>So a high leakage does not mean the attack is useful in practice. I do not mix the open world into the 100-site bit counts. The figure only shows the contrast.</p>
-<figure><img src="figures/leak_base_rate.png" alt="Base rate"><figcaption>Figure 8. Precision against the base rate, and the maximal leakage of the closed-world confusion matrix.</figcaption></figure>
-<h3>7.5 The Drift90 surprise</h3>
-<p>On Drift90 superior the accuracy is about 3% (3.1% ± 0.1 pts over the 57 sites). Chance is 1.8%. Yet the maximal leakage is 3.70 ± 0.12 bits, which is 63.3% of log2 M.</p>
-<p>The Fano and cross-entropy bounds say 0.01 and 0.00 bits, so they see nothing. The confusion-matrix numbers disagree. The plug-in value is 2.11 ± 0.11 bits, and its null value is 0.15 bits.</p>
-<p>I read this as follows. The model's answers depend on the site, but not in the way its labels say. Maximal leakage and the plug-in value ignore the names of the guesses, so they count this dependence. A guesser that knew the map from DF's labels to the real sites could reach values like these.</p>
-<p>I did not build such a guesser, so this is an explanation and not a measurement. What I can say is that low accuracy does not mean low leakage. DF as trained recovers almost nothing, but I cannot say that the traces leak almost nothing.</p>
-<h3>7.6 The finite-sample noise floor</h3>
-<p>A finite test set inflates maximal leakage. To see by how much, I shuffle the guesses across traces 20 times, so the true leakage is 0, and I average the statistic. In the closed world this null value is 1.53 bits, with 250 traces per site.</p>
-<div class="scroll"><table><thead><tr><th>Setting</th><th>Null maximal leakage</th><th>Measured maximal leakage</th></tr></thead><tbody><tr><td>Closed world</td><td>1.53</td><td>6.64</td></tr><tr><td>Drift, 6 weeks</td><td>2.21</td><td>6.43</td></tr><tr><td>Drift90 superior</td><td>1.01</td><td>3.70</td></tr><tr><td>Drift90 inferior</td><td>1.84</td><td>3.55</td></tr></tbody></table></div>
-<p>The closed-world and drift values are far above their floor, so they are not noise. The Drift90 values are above it by 2.69 and 1.71 bits. The floor is largest for Drift90 inferior, which has the fewest traces per site. The bias of the maximum is probably smaller at high accuracy than the null suggests, but I did not measure it.</p>
-<h3>7.7 Per site</h3>
-<p>The information about site x is log2 M − CE_x, where CE_x is the cross-entropy on the traces of x. Its mean over sites is the cross-entropy bound. The lowest site is dictionary.com with 6.11 bits and a recall of 89.6%. 99 of 100 sites are within 0.2 bits of log2 M. The Spearman correlation between per-site recall and bits is 0.83.</p>
-<figure><img src="figures/leak_per_site.png" alt="Per-site information"><figcaption>Figure 9. Left: bits of information about each site (cross-entropy, mean of 3 seeds). Right: recall of each site against those bits.</figcaption></figure>
-<h2>8. Limitations</h2>
-<ul><li><strong>Dataset.</strong> It differs from DF's, so 99.5% against 98.3% is not a reproduction check.</li><li><strong>Unmonitored pool.</strong> It has one trace per site, which is friendlier than real browsing.</li><li><strong>Precision at high base rates.</strong> It is computed from TPR and FPR. I did not build a test set with these mixes.</li><li><strong>Threshold and Standard model.</strong> They are not trained alike. The Standard model saw unmonitored traces and the threshold method did not.</li><li><strong>Drift90.</strong> The result mixes several causes, and I cannot separate them. Only 57 of the 100 sites are shared. The file has 93 sites and the NetCLR paper says 90. I did not find out why.</li><li><strong>Leakage values.</strong> They are lower bounds from a finite test set and one guesser. A lower value after a change does not prove the traces leak less.</li><li><strong>Leakage prior.</strong> It is uniform over the sites in the test set. A real user does not visit sites with equal probability.</li><li><strong>Comparing settings.</strong> Drift and Drift90 have fewer sites than the closed world. So I give the share of log2 M next to the bits.</li><li><strong>Seeds.</strong> There are only 3, so the standard deviations are rough. Each site has about 250 test traces, so one error moves its recall by 0.4 points.</li><li><strong>Per-site order.</strong> Outside dictionary.com and thesaurus.com, the closed-world weak sites change from seed to seed.</li></ul>
-<h2>9. What I would do next</h2>
-<p>I did not run any of these. They are outside this report.</p>
-<ol><li><strong>A defense, measured before and after.</strong> I would apply a traffic defense and repeat the accuracy and leakage measures. The bit count gives a second view of what the defense removes.</li><li><strong>Other features.</strong> DF uses only packet direction. I would add packet timing and size, and see how many more bits leak.</li><li><strong>Label-map recovery on Drift90.</strong> I would fit the map from DF's labels to the real sites on part of Drift90 and test on the rest. This would check my explanation of the 3.7 bits.</li><li><strong>A Massey check.</strong> I would compare the measured guessing entropy with Massey's lower bound, which links guessing entropy to Shannon entropy.</li><li><strong>Other relaxations.</strong> Fewer training traces, imbalanced classes and shorter inputs are still open (see <code>README.md</code>).</li></ol>
-<h2>Reproduce</h2>
-<p>The commands are in <code>README.md</code>. To rebuild every table and figure from the saved scores, without a GPU:</p>
-<pre><code>uv run python -m df_repro.regen --runs runs --seeds 0 1 2 --report docs/report.html --npz data/awf/tor_100w_2500tr.npz</code></pre>
-<p>The full-size runs with per-trace scores are on the big partition, as <code>README.md</code> says.</p>
-</main></body></html>
+<p>I ask how many bits a trace leaks about the visited site. Maximal leakage depends on the prior only through its support. The mutual-information bounds (Fano, cross-entropy, plug-in) need a prior. <code>leakage.md</code> has the definitions.</p>
+<p>In the closed world, X is uniform over the sites that occur in the test set. The maximal leakage is {{lk.closed.cm}} bits of at most {{lk.closed.log2M}} on the same crawl, and {{lk.6w.cm}} bits at 6 weeks. On Drift90 superior it is {{lk.drift90_superior.cm}} bits although the accuracy is near chance. A low accuracy does not mean low leakage.</p>
+<p><a href="figures/fig12_leakage_chain.pdf"><img src="figures/fig12_leakage_chain.png" alt="Bound chain"></a></p>
+<p><em>Figure 12. Closed world: the bound chain for each test setting.</em></p>
+<p><a href="figures/fig13_leakage_vs_age.pdf"><img src="figures/fig13_leakage_vs_age.png" alt="Leakage against age"></a></p>
+<p><em>Figure 13. Closed world: leakage against the age of the test traces.</em></p>
+<p>In the open world, X is one of the 100 sites or "unmonitored", and so is the answer. The maximal leakage of the Standard model is {{lk.open.cm}} bits of at most {{lk.open.log2K}}. I set the prior from the base rate, uniform among the monitored sites. The plug-in bound is {{lk.open.1.plugin}} bits at 1:1 and {{lk.open.100.plugin}} bits at 100:1. I do not compare these with the closed-world numbers.</p>
+<p><a href="figures/fig14_leakage_open_world.pdf"><img src="figures/fig14_leakage_open_world.png" alt="Open-world leakage"></a></p>
+<p><em>Figure 14. Open world, Standard model: bits leaked.</em></p>
+<h2>8. Limits</h2>
+<ul><li>The unmonitored pool has one trace per site, which is friendlier than real browsing.</li><li>The cap of {{ow.fpr_cap}} on the FPR is my choice.</li><li>Precision at base rates above 1 is computed from rates and not measured.</li><li>The Drift90 result mixes several causes, and I cannot separate them.</li><li>Three seeds give rough standard deviations.</li><li>Every leakage value is a lower bound from a finite test set and one guesser.</li></ul>
+<h2>9. Reproduce</h2>
+<p>One command runs everything from the raw data into a new run root. See <code>README.md</code>.</p></main></body></html>
