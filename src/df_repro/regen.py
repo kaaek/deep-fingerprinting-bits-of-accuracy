@@ -1,10 +1,11 @@
 """Offline regeneration: rebuild results, tables, figures and report from the saved per-trace scores only.
 
     python -m df_repro.regen --run-dir runs/seed0              # one seed -> runs/seed0/regen/
-    python -m df_repro.regen --runs runs --seeds 0 1 2         # every seed, drift.json, multiseed.json, persite.json, report.html
+    python -m df_repro.regen --runs runs --seeds 0 1 2         # every seed, drift.json, multiseed.json, persite.json, leakage.json, report.html
     python -m df_repro.regen --runs runs --report docs/report.html   # + docs/figures/*.png and *.pdf
 
-No model, no weights, no GPU and no dataset are read: only runs/seedN/scores/*.npz (+ manifests) and the training
+No model, no weights, no GPU and no dataset are read: only runs/seedN/scores/*.npz (incl. leakage.npz, which holds the
+full log-softmax for the leakage metrics) (+ manifests) and the training
 histories. Nothing stored is overwritten (output goes to <run-dir>/regen or --out-dir); every regenerated number is
 compared with the stored results.json and any difference is printed. Exit code 1 on a mismatch.
 """
@@ -128,11 +129,12 @@ def regen_run(run_dir, out_dir=None, plot=True, quiet=False, standard_results=No
     return res, mismatches
 
 
-def regen_all(runs, seeds, out_dir=None, report_out=None, plot=True):
+def regen_all(runs, seeds, out_dir=None, report_out=None, plot=True, npz=None):
     runs = Path(runs)
     out = Path(out_dir) if out_dir else runs / "regen"
     out.mkdir(parents=True, exist_ok=True)
     mismatches, recs, per_seed_drift, std_results, per_seed_cross, cross_info = [], [], {}, [], {}, None
+    persite_names = None
     for s in seeds:       # Standard model lines on the figure are the mean over all seeds, so plot after the loop
         res, mm = regen_run(runs / f"seed{s}", out / f"seed{s}", plot=False)
         if "standard" in res:
@@ -170,11 +172,20 @@ def regen_all(runs, seeds, out_dir=None, report_out=None, plot=True):
     if all((runs / f"seed{s}" / "scores" / "threshold.npz").exists() for s in seeds):
         from . import persite
         stored = _read(runs / "persite.json")
-        res = persite.analyze(runs, seeds, names=stored.get("names") if stored else None)
+        persite_names = persite.load_names(npz) if npz else (stored.get("names") if stored else None)
+        res = persite.analyze(runs, seeds, names=persite_names)
         persite.write(res, out / "persite.json")
         mismatches += [f"persite {m}" for m in persite.verify(res, runs)]
         if stored:
             mismatches += [f"persite {m}" for m in diff(_read(out / "persite.json"), stored)]
+    if all((runs / f"seed{s}" / "scores" / "leakage.npz").exists() for s in seeds):
+        from . import leakstudy
+        res = leakstudy.analyze(runs, seeds, names=persite_names)
+        (out / "leakage.json").write_text(json.dumps(res, indent=2))
+        mismatches += [f"leakage {m}" for m in leakstudy.verify(res, runs)]
+        stored = _read(runs / "leakage.json")
+        if stored:
+            mismatches += [f"leakage {m}" for m in diff(json.loads(json.dumps(res)), stored)]
     if per_seed_cross:
         result = cross_result(cross_info, per_seed_cross)
         (out / "crossdata.json").write_text(json.dumps(result, indent=2))
@@ -185,6 +196,9 @@ def regen_all(runs, seeds, out_dir=None, report_out=None, plot=True):
         from .report import FIG_DIR, render
         fig_dir = Path(report_out).parent / FIG_DIR
         Path(report_out).write_text(render(out_view(runs, out), seeds, fig_dir=fig_dir))
+        if (out / "leakage.json").exists():            # docs/leakage.md beside the report, numbers from the JSON just written
+            from . import leakstudy
+            (Path(report_out).parent / "leakage.md").write_text(leakstudy.markdown(_read(out / "leakage.json"), FIG_DIR))
         if plot and (runs / f"seed{seeds[0]}" / "scores" / "threshold.npz").exists():     # open-world figure, seed 0
             plot_threshold(runs / f"seed{seeds[0]}", fig_dir, std_results or None)
     return mismatches
@@ -214,6 +228,7 @@ def main():
     ap.add_argument("--seeds", type=int, nargs="+", default=[0, 1, 2])
     ap.add_argument("--out-dir", help="default: <run-dir>/regen or <runs>/regen")
     ap.add_argument("--report", help="with --runs: also write the HTML report here")
+    ap.add_argument("--npz", help="the closed-world dataset, only to read the site names (per-site tables)")
     ap.add_argument("--no-plot", action="store_true")
     a = ap.parse_args()
     if bool(a.run_dir) == bool(a.runs):
@@ -221,7 +236,7 @@ def main():
     if a.run_dir:
         _, mm = regen_run(a.run_dir, a.out_dir, plot=not a.no_plot)
     else:
-        mm = regen_all(a.runs, a.seeds, a.out_dir, a.report, plot=not a.no_plot)
+        mm = regen_all(a.runs, a.seeds, a.out_dir, a.report, plot=not a.no_plot, npz=a.npz)
     print("MISMATCH:\n  " + "\n  ".join(mm) if mm else "regenerated numbers equal the stored files")
     sys.exit(1 if mm else 0)
 

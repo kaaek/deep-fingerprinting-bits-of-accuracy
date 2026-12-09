@@ -27,11 +27,14 @@ Done:
 - Cross-dataset test on the Drift90 crawl (57 shared sites), seeds 0, 1 and 2, no retraining.
 - Per-trace scores are saved, so every table and figure rebuilds offline.
 - Per-site error analysis (`persite.py`), offline from the saved scores. The errors are concentrated, and the weak sites are mostly not the same in every seed.
-- `pytest` passes (55 tests, no GPU or dataset needed).
+- Leakage metrics (`leakage.py`, `leakscores.py`, `leakstudy.py`): bits leaked by the closed-world models, in the closed world, under time drift and on Drift90, as bounds with bootstrap intervals. Offline from saved scores, one number set in `runs/leakage.json`, definitions and results in `docs/leakage.md`.
+- `pytest` passes (73 tests, no GPU or dataset needed).
 
 The headline result: the threshold method keeps a true positive rate of 92.8% at a false positive rate of 1.04%. That looks good, but precision falls to 47% when unmonitored visits outnumber monitored ones 100 to 1. After 6 weeks of drift, closed-world accuracy falls from 99.5% to 90.6%. On the Drift90 crawl, which is a different crawl years later, it falls to 2.3% (chance is 1%). This mixes real change with differences in crawler and processing, so I call it a cross-crawl test (see `docs/results.md`, section 7).
 
 The per-site result: the worst 5 sites carry 35% of the closed-world errors (16% would be chance), and one pair does most of it. dictionary.com is called thesaurus.com in 22% of all errors. For the threshold method the worst 10 sites receive 72% of the false alarms, and abs-cbn.com alone receives 19%. Under drift, 80 of 100 sites stay above 90% recall at 6 weeks, and the sites that fall first differ from age to age. Details are in `docs/results.md`, section 5.
+
+The leakage result: in the closed world the models leak 6.64 of the 6.64 bits that 100 sites allow (maximal leakage). After 6 weeks of drift the maximal leakage is 6.43 bits, while the cross-entropy bound falls from 6.61 to 5.71 bits. On Drift90 accuracy is near chance, yet maximal leakage is 3.70 bits (superior set), because the model's wrong answers still depend on the site. A low accuracy does not mean low leakage. Every value is a lower bound from a finite test set and one guesser (DF). See `docs/leakage.md`.
 
 Two self-contained write-ups, each with its own `figures/` folder, are at the project root: [`results-persite/`](results-persite/README.md) (per-site error analysis) and [`results-drift90/`](results-drift90/README.md) (cross-dataset test on Drift90).
 
@@ -44,7 +47,7 @@ Open:
 ## Start here tomorrow
 
 1. Read this README, then `docs/results.md` (all numbers in one place).
-2. Run `uv sync` and `PYTHONPATH=src uv run pytest`. Expect 55 passed.
+2. Run `uv sync` and `PYTHONPATH=src uv run pytest`. Expect 73 passed.
 3. Open `docs/figures/open_world.png` and `docs/report.html` to see what the figures and the report look like.
 4. Read `docs/open-world.md` sections 1 to 4. They explain base rate, threshold and precision.
 5. Pick the next relaxation (see below). Time drift is already done, so the old note "time drift is the recommended next one" is out of date.
@@ -68,6 +71,14 @@ flowchart LR
     W --> D
     S --> D
     D --> R3["drift.json"]
+    W --> LS["leakscores.py<br/>full log-softmax"]
+    S --> LS
+    D --> LS
+    CD --> LS
+    LS --> LK["leakstudy.py + leakage.py<br/>bits leaked, bounds, CI"]
+    O --> LK
+    LK --> R5["leakage.json<br/>docs/leakage.md"]
+    R5 --> RP
     X["Drift90.npz<br/>NetCLR crawl"] --> CD["crossdata.py"]
     W --> CD
     CD --> R4["crossdata.json"]
@@ -99,6 +110,11 @@ flowchart TB
         drift["drift.py<br/>later crawls"]
         cross["crossdata.py<br/>another crawl"]
     end
+    subgraph leak["Leakage metrics"]
+        lscores["leakscores.py<br/>full log-softmax, inference only"]
+        lstudy["leakstudy.py<br/>apply, figures, docs/leakage.md"]
+        lengine["leakage.py<br/>pure numpy metrics"]
+    end
     subgraph out["Outputs and tooling"]
         runlog["runlog.py<br/>save per-trace scores"]
         agg["aggregate.py<br/>mean and std over seeds"]
@@ -128,6 +144,13 @@ flowchart TB
     persite --> ow
     persite --> drift
     backfill --> runlog
+    lscores --> runlog
+    lscores --> drift
+    lscores --> cross
+    lstudy --> lengine
+    lstudy --> runlog
+    regen --> lstudy
+    report --> lstudy
 ```
 
 An arrow means "imports". `synthetic.py` is only used by tests and smoke runs.
@@ -139,7 +162,7 @@ I need [uv](https://docs.astral.sh/uv/) and, for real training, an NVIDIA GPU. I
 ```bash
 uv sync                  # about 3 GB of CUDA wheels
 export PYTHONPATH=src    # or prefix each command with it
-uv run pytest            # 55 tests, no real data needed
+uv run pytest            # 73 tests, no real data needed
 ```
 
 `matplotlib` is pinned in `pyproject.toml` and `uv.lock`, so `uv sync` installs it. All figures use the Agg backend, so no display is needed.
@@ -183,10 +206,23 @@ for s in 0 1 2; do
 done
 uv run python -m df_repro.drift       # needs the tor_time_test files in data/awf
 uv run python -m df_repro.crossdata   # needs data/drift/Drift90.npz
+uv run python -m df_repro.leakscores --runs runs --seeds 0 1 2    # full log-softmax for the leakage metrics (inference only)
 uv run python -m df_repro.aggregate --seeds 0 1 2    # writes runs/multiseed.json
 uv run python -m df_repro.persite --runs runs --out runs/persite.json --npz data/awf/tor_100w_2500tr.npz   # offline
+uv run python -m df_repro.leakstudy --runs runs --out runs/leakage.json --figures docs/figures \
+      --doc docs/leakage.md --npz data/awf/tor_100w_2500tr.npz   # offline: bits leaked, figures, docs/leakage.md
 uv run python -m df_repro.report --runs runs --out docs/report.html
 ```
+
+This is the whole from-scratch rerun: training, the open world, drift, Drift90, the leakage scores, the leakage metrics and the report. `leakscores` reads the weights and the data. Every later step reads only saved files.
+
+After the GPU stages, one command rebuilds every table, the leakage numbers, all figures, the report and `docs/leakage.md` from the saved scores, and prints any number that differs from the stored files:
+
+```bash
+uv run python -m df_repro.regen --runs runs --seeds 0 1 2 --report docs/report.html --npz data/awf/tor_100w_2500tr.npz
+```
+
+Runs made before `leakscores.py` existed have no `scores/leakage.npz`. I filled them in without retraining: `leakscores` runs inference once with the saved weights, as `backfill.py` does for the older score files. The Drift90 scores were also missing on the big partition, so I ran `crossdata.py` again. Its numbers equal the ones in `docs/results.md`. Each saved arg-max is compared with the guess saved by the earlier stage, and the number of differences is stored in the manifest (0 for all seeds and sets).
 
 Smoke test with fake traces (the numbers mean nothing):
 
@@ -210,6 +246,8 @@ uv run python -m df_repro.train --npz data/synthetic.npz --limit 2000 --epochs 1
 | `runs/drift.json` | time-drift results |
 | `runs/persite.json` | per-site errors: closed world, threshold method, drift |
 | `runs/crossdata.json` | cross-dataset results (Drift90) |
+| `runs/seedN/scores/leakage.npz` | full log-softmax of both models on the closed-world test split, the drift sets and Drift90 (about 50 MB per seed, big partition only) |
+| `runs/leakage.json` | leakage metrics: bits, bounds, bootstrap intervals, null values, per-site values, open-world base-rate note |
 | `runs/check/` | seed 0 reproduction check on a 100k pool sample |
 | `docs/figures/*.png`, `*.pdf` | every figure of the report, one file per figure (PNG to view, PDF for vector use) |
 | `docs/report.html` | the generated report |
@@ -245,6 +283,7 @@ No GPU run is outstanding. The seed 0 reproduction check, the seeds 0 to 2, the 
 - `docs/df-notes.md`: the DF paper and model, stage by stage.
 - `docs/open-world.md`: base rate, threshold rule, Standard model, drift, overlap check, seeds.
 - `docs/results.md`: every number, with its source file.
+- `docs/leakage.md`: definitions of the leakage metrics and their results, written by `leakstudy.py` from `runs/leakage.json`.
 - `docs/report.html`: the generated report (do not edit by hand; `report.py` writes it).
 - `docs/c4.html`: an older map of the repo. It is out of date.
 

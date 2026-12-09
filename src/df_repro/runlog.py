@@ -10,6 +10,8 @@ Layout of one run directory (runs/seedN/, all gitignored):
     scores/standard.npz  (+ .json)      per-trace outputs of the Standard model, per split
     scores/drift.npz     (+ .json)      both models on every time-drift file
     scores/crossdata.npz (+ .json)      closed-world model on the Drift90 crawl (superior, inferior)
+    scores/leakage.npz   (+ .json)      full log-softmax for the leakage metrics (leakscores.py): closed-world test, drift ages,
+                                        Drift90 sets; fields <model>_logp (model = threshold or standard) and y
     regen/                              output of `python -m df_repro.regen` (never overwrites the above)
 
 The .npz keys are `<split>__<field>`. Splits: mon_valid, mon_test, unm_valid, unm_test (drift: <age>__<model>__<field>).
@@ -77,6 +79,18 @@ def standard_scores(model, x, device, n_sites=100, batch_size=256):
         out["p_max"].append(p.max(1))
         out["logit_gap"].append((lg[:, n_sites] - torch.logsumexp(lg[:, :n_sites], 1)).float().cpu().numpy())
     return _cast({k: np.concatenate(v) for k, v in out.items()})
+
+
+@torch.no_grad()
+def logp_scores(model, x, device, batch_size=256):
+    """Full log-softmax of a model on traces -> float32 [n, outputs] (natural log). Needed by the leakage metrics, which use
+    the whole posterior (top-k, rank, cross-entropy) and not only the top-1 guess saved by `threshold_scores`."""
+    model.eval()
+    out = []
+    for i in range(0, len(x), batch_size):
+        logits = model(to_input(torch.from_numpy(x[i:i + batch_size]), device))
+        out.append(torch.log_softmax(logits.double(), 1).float().cpu().numpy())
+    return np.concatenate(out)
 
 
 def _cast(d):

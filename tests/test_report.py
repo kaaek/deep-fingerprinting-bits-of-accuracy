@@ -50,7 +50,7 @@ def test_render_full_report(tmp_path):
         for ext in ("png", "pdf"):
             assert (tmp_path / "out" / "figures" / f"{n}.{ext}").stat().st_size > 1000 and "IBM Plex Mono" in page
     assert "nan" not in page.lower().replace("finance", "") and "border-radius:0" in page
-    assert "<h2" in page and page.count("<h2") <= 5
+    assert "<h2" in page and page.count("<h2") <= 6
 
 
 def test_render_with_missing_parts_says_so(tmp_path):

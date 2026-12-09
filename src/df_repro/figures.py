@@ -264,3 +264,108 @@ def persite_drift(labels, observed, chance, out_dir, name="persite_drift"):
     style_axes(ax, "Age of the test traces", "Share of all errors (%)")
     legend_below(ax, ncol=2)
     return save(fig, out_dir, name)
+
+
+# ------------------------------------------------------------------ leakage figures (bits)
+CHAIN = (("mi_fano", "Fano bound on I(X;Y)"), ("mi_ce", "Cross-entropy bound on I(X;Y)"), ("mi_plugin", "Plug-in I(X;X̂)"),
+         ("leakage_acc", "log2(M · accuracy)"), ("leakage_cm", "Maximal leakage (confusion matrix)"))
+
+
+def leak_bits_by_setting(labels, stats, log2m, out_dir, name="leak_bits_by_setting"):
+    """Bits leaked in each setting, with the bound chain. stats[key] = (mean list, lo list, hi list) for every key of CHAIN
+    (mean over seeds; lo, hi = mean of the 95% bootstrap limits). log2m: log2 of the number of sites per setting."""
+    fig, ax = new_figure("Bits leaked by the closed-world model, by test setting", width=9.2, height=4.8)
+    x = np.arange(len(labels))
+    w = 0.84 / len(CHAIN)
+    for j, (key, label) in enumerate(CHAIN):
+        st = STYLES[j]
+        mean, lo, hi = (np.asarray(v, dtype=float) for v in stats[key])
+        pos = x - 0.42 + w * (j + 0.5)
+        ax.bar(pos, mean, w * 0.92, color=st["color"], hatch=st["hatch"], edgecolor="white", linewidth=0.5, label=label, zorder=3,
+               yerr=[np.maximum(mean - lo, 0), np.maximum(hi - mean, 0)], capsize=1.5, error_kw={"elinewidth": 0.8})
+    for xi, v in zip(x, log2m):
+        ax.hlines(v, xi - 0.45, xi + 0.45, color=OI["black"], ls=(0, (2, 2)), lw=1.2, zorder=4)
+    ax.plot([], [], color=OI["black"], ls=(0, (2, 2)), lw=1.2, label="log2 M (most that can leak)")
+    ax.set_xticks(x, labels, rotation=20, ha="right")
+    ax.set_ylim(0, max(log2m) * 1.06)
+    style_axes(ax, "Test setting", "Information leaked (bits; bars = 95% bootstrap interval)")
+    ax.grid(axis="x", visible=False)
+    ax.legend(loc="upper center", bbox_to_anchor=(0.5, -0.34), ncol=3, columnspacing=1.4)
+    return save(fig, out_dir, name)
+
+
+def leak_guessing_curve(curves, out_dir, name="leak_guessing_curve"):
+    """Top-k accuracy against the number of guesses k. curves: [(label, M, top-k accuracy list for k = 1..M)].
+    The thin lines are chance, k / M."""
+    fig, ax = new_figure("Guessing curve: success within k guesses", width=7.4, height=4.8)
+    colors = [OI["blue"], OI["sky"], OI["green"], OI["orange"], OI["vermillion"], OI["purple"], OI["black"]]   # one colour per curve
+    marks = "osv^D<>"
+    for j, (label, M, topk) in enumerate(curves):
+        k = np.arange(1, len(topk) + 1)
+        ax.plot(k, topk, color=colors[j % len(colors)], ls=STYLES[j % len(STYLES)]["ls"], marker=marks[j % len(marks)],
+                markevery=max(1, len(k) // 8), ms=4.5, label=label, zorder=3)
+    for M in sorted({M for _, M, _ in curves}, reverse=True):
+        ks = np.arange(1, M + 1)
+        ax.plot(ks, ks / M, color=OI["gray"], lw=0.9, ls=":", zorder=1)
+    ax.plot([], [], color=OI["gray"], lw=0.9, ls=":", label="Chance (k / M)")
+    ax.set_xscale("log")
+    percent_axis(ax, 1.02)
+    style_axes(ax, "Number of guesses, k (log scale)", "Probability the true site is among the k guesses (%)")
+    legend_below(ax, ncol=2)
+    return save(fig, out_dir, name)
+
+
+def leak_vs_age(days, series, log2m, out_dir, name="leak_vs_age"):
+    """Leakage against the age of the test traces (0 = same-crawl test). series: [(label, mean, lo, hi, dashed)]."""
+    fig, ax = new_figure("Leakage falls as the test traces get older", width=7.2, height=4.6)
+    for j, (label, mean, lo, hi, dashed) in enumerate(series):
+        st = STYLES[(j // 2) % len(STYLES)]
+        mean, lo, hi = (np.asarray(v, dtype=float) for v in (mean, lo, hi))
+        ax.fill_between(days, lo, hi, color=st["color"], alpha=0.18, lw=0, zorder=2)
+        ax.plot(days, mean, color=st["color"], ls="--" if dashed else "-", marker=st["marker"], label=label, zorder=3)
+    ax.plot(days, log2m, color=OI["black"], ls=":", lw=1.2, label="log2 M", zorder=2)
+    lo_all = min(float(np.min(s[2])) for s in series)
+    ax.set_ylim(max(0.0, np.floor(lo_all - 0.3)), max(log2m) * 1.02)
+    ax.set_xticks(days, [("same crawl" if d == 0 else f"{d} d") for d in days])
+    style_axes(ax, "Age of the test traces (days after the training crawl)", "Information leaked (bits; band = 95% interval)")
+    legend_below(ax, ncol=2)
+    return save(fig, out_dir, name)
+
+
+def leak_per_site(info_bits, recall, log2m, out_dir, name="leak_per_site"):
+    """Per-site view, closed world. info_bits and recall: one value per site (mean over seeds).
+    Left: sites sorted by bits. Right: per-site recall against per-site bits."""
+    fig, (a1, a2) = new_figure("Per-site information, closed world", width=9.6, height=4.4, ncols=2)
+    info, rec = np.asarray(info_bits, dtype=float), np.asarray(recall, dtype=float)
+    order = np.argsort(info)
+    a1.plot(np.arange(len(info)), info[order], ls="none", marker="o", ms=3.5, color=STYLES[0]["color"], zorder=3)
+    a1.axhline(log2m, color=OI["black"], ls=(0, (2, 2)), lw=1.2, label="log2 M")
+    a1.set_ylim(float(info.min()) - 0.05, log2m + 0.03)
+    style_axes(a1, "Site rank (sorted by bits)", "Information about the site (bits)", "Sites sorted by bits")
+    a1.legend(loc="lower right")
+    a1.grid(axis="x", visible=False)
+    a2.scatter(info, rec, s=22, color=STYLES[1]["color"], edgecolor="white", linewidth=0.5, zorder=3)
+    a2.axvline(log2m, color=OI["black"], ls=(0, (2, 2)), lw=1.2)
+    percent_axis(a2, 1.01, max(0.0, float(rec.min()) - 0.05))
+    style_axes(a2, "Information about the site (bits)", "Recall of the site (%)", "Recall against bits")
+    return save(fig, out_dir, name)
+
+
+def leak_base_rate(ratios, precision, leak_mean, leak_lo, leak_hi, log2m, out_dir, name="leak_base_rate"):
+    """Precision falls with the base rate, maximal leakage does not use it. ratios: unmonitored per monitored visit."""
+    fig, ax = new_figure("Precision depends on the base rate, maximal leakage does not", width=7.2, height=4.6)
+    ax.plot(ratios, precision, color=STYLES[0]["color"], ls="-", marker="o", label="Precision, threshold method (left axis)", zorder=3)
+    ax.set_xscale("log")
+    percent_axis(ax, 1.02)
+    style_axes(ax, "Unmonitored visits per monitored visit (log scale)", "Precision (%)")
+    ax2 = ax.twinx()
+    ax2.spines["right"].set_visible(True)
+    ax2.grid(False)
+    ax2.axhspan(leak_lo, leak_hi, color=STYLES[1]["color"], alpha=0.25, lw=0)
+    ax2.plot(ratios, np.full(len(ratios), leak_mean), color=STYLES[1]["color"], ls="--", marker="s", label="Maximal leakage, closed-world confusion matrix (right axis)", zorder=3)
+    ax2.set_ylim(0, log2m * 1.02)
+    ax2.set_ylabel("Maximal leakage (bits)")
+    h1, l1 = ax.get_legend_handles_labels()
+    h2, l2 = ax2.get_legend_handles_labels()
+    ax.legend(h1 + h2, l1 + l2, loc="upper center", bbox_to_anchor=(0.5, -0.2), ncol=1)
+    return save(fig, out_dir, name)

@@ -96,8 +96,8 @@ def table(caption, head, rows):
 
 
 def ms(st, kind="pct"):
-    f = (lambda v: pct(v)) if kind == "pct" else (lambda v: f"{v:.1f}")
-    sd = "n/a" if np.isnan(st["std"]) else (f"{100 * st['std']:.2f} pts" if kind == "pct" else f"{st['std']:.1f}")
+    f = (lambda v: pct(v)) if kind == "pct" else (lambda v: f"{v:.2f}") if kind == "bits" else (lambda v: f"{v:.1f}")
+    sd = "n/a" if np.isnan(st["std"]) else (f"{100 * st['std']:.2f} pts" if kind == "pct" else f"{st['std']:.2f}" if kind == "bits" else f"{st['std']:.1f}")
     return f"{f(st['mean'])} ± {sd}"
 
 
@@ -105,7 +105,7 @@ def ms(st, kind="pct"):
 def load_all(runs: Path, seeds):
     d = {"seeds": [], "check": read(runs / "check" / "results.json"), "old": read(runs / "awf100" / "metrics.json"),
          "drift": read(runs / "drift.json"), "persite": read(runs / "persite.json"),
-         "crossdata": read(runs / "crossdata.json"), "std": {}, "recs": []}
+         "crossdata": read(runs / "crossdata.json"), "leakage": read(runs / "leakage.json"), "std": {}, "recs": []}
     for s in seeds:
         m, ow = read(runs / f"seed{s}" / "metrics.json"), read(runs / f"seed{s}" / "openworld" / "results.json")
         if m and ow:
@@ -350,6 +350,60 @@ def sec_crossdata(d, fig_dir):
               "I cannot separate these causes, so I call this a cross-crawl test and not a drift test.</p>")
 
 
+def sec_leakage(d, fig_dir):
+    lk = d.get("leakage")
+    if not lk or "closed/threshold" not in lk.get("settings", {}):
+        return "<p>The leakage metrics have not been computed.</p>"
+    from . import leakstudy
+    leakstudy.make_figures(lk, fig_dir)
+    S, ow = lk["settings"], lk["open_world"]
+    f2 = lambda v: f"{v:.2f}"
+    cell = lambda e, k: ms(e["point"][k], "bits")
+    rows = []
+    for key in [k for k in S if k.endswith("/threshold")]:
+        e = S[key]
+        rows.append([esc(leakstudy.row_name(key)), str(e["M"]), pct(e["point"]["accuracy"]["mean"], 1), cell(e, "mi_fano"), cell(e, "mi_ce"),
+                     cell(e, "mi_plugin"), cell(e, "leakage_cm"), f"[{f2(e['ci']['leakage_cm'][0])}, {f2(e['ci']['leakage_cm'][1])}]",
+                     f2(e["null"]["leakage_cm"]), pct(e["fraction_of_log2M"]["leakage_cm"]["mean"], 1)])
+    t = table("Bits leaked by the closed-world model (mean ± std over seeds; interval = 95% bootstrap; null = value for a guesser with no information)",
+              ["setting", "M", "accuracy", "Fano", "cross-entropy", "plug-in", "maximal leakage", "interval", "null", "share of log2 M"], rows)
+    cl, d6 = S["closed/threshold"], S["6w/threshold"]
+    d90 = S.get("drift90_superior/threshold")
+    fig = lambda n, alt, cap: f"<figure>{img(n, alt)}<figcaption>{cap}</figcaption></figure>"
+    parts = [
+        "<p>In EECE 635 I studied entropy, mutual information, guessing and maximal leakage. Here I measure them on the traces. "
+        "X is the visited site and Y is the trace. DF turns Y into a guess, so every value is a lower bound on what the trace leaks. "
+        f"The unit is the bit, and the most that can leak is log2 M, which is {f2(cl['log2M'])} bits for 100 sites.</p>",
+        f"<p>In the closed world the models leak {ms(cl['point']['leakage_cm'], 'bits')} bits of maximal leakage, which is {pct(cl['fraction_of_log2M']['leakage_cm']['mean'], 1)} of log2 M. "
+        f"The Fano bound is {ms(cl['point']['mi_fano'], 'bits')} bits and the cross-entropy bound is {ms(cl['point']['mi_ce'], 'bits')} bits. "
+        f"After 6 weeks of drift the cross-entropy bound is {ms(d6['point']['mi_ce'], 'bits')} bits, and the maximal leakage is {ms(d6['point']['leakage_cm'], 'bits')} bits.</p>",
+        fig("leak_bits_by_setting", "Bits leaked per setting with the bound chain",
+            "Figure 8. Bound chain per setting. Bars show the 95% bootstrap interval. The dashed line is log2 M."), t,
+        fig("leak_vs_age", "Leakage against the age of the test traces",
+            "Figure 9. Maximal leakage and the cross-entropy bound for both models, against the age of the test traces."),
+        fig("leak_guessing_curve", "Top-k accuracy in every setting", "Figure 10. Probability that the true site is within the first k guesses. Dotted lines show chance."),
+    ]
+    if d90:
+        s2 = S["drift90_inferior/threshold"]
+        parts.append(f"<p>On Drift90 the accuracy is {pct(d90['point']['accuracy']['mean'], 1)}, and Fano and the cross-entropy bound give about 0 bits. "
+                     f"Yet the maximal leakage is {ms(d90['point']['leakage_cm'], 'bits')} bits and the plug-in value is {ms(d90['point']['mi_plugin'], 'bits')} bits, against nulls of "
+                     f"{f2(d90['null']['leakage_cm'])} and {f2(d90['null']['mi_plugin'])} bits. The model's answers depend on the site, but not in the way its labels say. "
+                     f"So I cannot say that the leakage is near zero. The inferior set has few traces per site (median {s2['n_per_site']['median']:.0f}), so its null is larger.</p>")
+    if ow:
+        parts.append(fig("leak_base_rate", "Precision and maximal leakage against the base rate",
+                         "Figure 11. Open world, threshold method. Precision falls with the base rate. Maximal leakage of the closed-world confusion matrix does not use it.")
+                     + f"<p>Precision falls from {pct(ow['precision_stored']['1']['mean'], 1)} at 1:1 to {pct(ow['precision_stored']['100']['mean'], 1)} at 100:1. "
+                       f"The maximal leakage stays at {ms(ow['leakage_cm'], 'bits')} bits. I keep the open world out of the 100-site numbers above.</p>")
+    ps = lk["per_site"]
+    parts.append(fig("leak_per_site", "Per-site information in the closed world",
+                     "Figure 12. Left: bits of information about each site. Right: recall against those bits.")
+                 + f"<p>{int((np.asarray(ps['info_bits']) >= cl['log2M'] - 0.2).sum())} of {len(ps['info_bits'])} sites are within 0.2 bits of log2 M.</p>")
+    parts.append("<p>All values are lower bounds from a finite test set and one guesser. A lower measured leakage does not prove that the traces leak less, "
+                 "because a better guesser might recover it. Maximal leakage is biased upward on small test sets, so I show the null value. "
+                 "Definitions and all numbers are in <code>docs/leakage.md</code>.</p>")
+    return "".join(parts)
+
+
 def render(runs: Path, seeds=(0, 1, 2), stamp="", fig_dir=None) -> str:
     """The page as a string. The figures are written to fig_dir (default: <runs>/figures) as PNG and PDF."""
     fig_dir = Path(fig_dir) if fig_dir else Path(runs) / FIG_DIR
@@ -365,6 +419,7 @@ def render(runs: Path, seeds=(0, 1, 2), stamp="", fig_dir=None) -> str:
         "<h2>How fast does the attack age?</h2>", sec_drift(d, fig_dir),
         "<h2>Which sites carry the errors?</h2>", sec_persite(d, fig_dir),
         "<h2>Does it work on another crawl?</h2>", sec_crossdata(d, fig_dir),
+        "<h2>How many bits does the trace leak?</h2>", sec_leakage(d, fig_dir),
     ]
     return ("<!doctype html><html lang=\"en\"><head><meta charset=\"utf-8\"><meta name=\"viewport\" content=\"width=device-width,initial-scale=1\">"
             "<title>DF reproduction report</title>"
