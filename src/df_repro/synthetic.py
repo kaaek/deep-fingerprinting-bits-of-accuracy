@@ -57,3 +57,34 @@ if __name__ == "__main__":
     if a.out_open:
         make_synthetic_unmonitored(a.out_open, n=a.unmonitored)
         print("wrote SYNTHETIC unmonitored pool to", a.out_open)
+
+
+def make_synthetic_time(path, class_names, n_known=2, n_other=1, length=5000, seed=2):
+    """SYNTHETIC stand-in for a tor_time_test file: `n_known` traces of every site in `class_names` plus `n_other` traces of each of
+    20 other sites (those are dropped by the loader, as in the real file). Same layout as the real file (data int16, labels)."""
+    rng = np.random.default_rng(seed)
+    names = [str(n) for n in class_names for _ in range(n_known)] + [f"synthetic-other-{i:03d}" for i in range(20) for _ in range(n_other)]
+    x = np.zeros((len(names), length), dtype=np.int16)
+    for i in range(len(names)):
+        runs = rng.poisson(rng.integers(2, 40, size=12)[rng.integers(0, 12, size=400)]) + 1
+        seq = np.repeat(np.where(np.arange(len(runs)) % 2 == 0, 1, -1), runs)[:int(rng.integers(500, length))]
+        x[i, :len(seq)] = seq
+    Path(path).parent.mkdir(parents=True, exist_ok=True)
+    np.savez(path, data=x, labels=np.array(names, dtype=object))
+
+
+def make_synthetic_drift90(path, class_names, n_shared=57, per_site=2, length=5000, seed=3):
+    """SYNTHETIC stand-in for Drift90.npz: urls, X_superior, y_superior, X_inferior, y_inferior (int8, ids index into urls)."""
+    rng = np.random.default_rng(seed)
+    urls = np.array([str(n) for n in class_names[:n_shared]] + [f"synthetic-other-{i:03d}" for i in range(10)])
+    out = {"urls": urls}
+    for s in ("superior", "inferior"):
+        y = np.repeat(np.arange(len(urls)), per_site)
+        x = np.zeros((len(y), length), dtype=np.int8)
+        for i in range(len(y)):
+            runs = rng.poisson(rng.integers(2, 40, size=12)[rng.integers(0, 12, size=400)]) + 1
+            seq = np.repeat(np.where(np.arange(len(runs)) % 2 == 0, 1, -1), runs)[:int(rng.integers(500, length))]
+            x[i, :len(seq)] = seq
+        out[f"X_{s}"], out[f"y_{s}"] = x, y
+    Path(path).parent.mkdir(parents=True, exist_ok=True)
+    np.savez(path, **out)
