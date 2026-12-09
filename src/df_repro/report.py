@@ -117,6 +117,7 @@ def values(root, summary, ps, leak):
             v[f"ps.{tag}"] = _p(c[key]["mean"], 1)
         v["ps.errors"] = f"{c['errors']['mean']:,.0f}"
         pairs = ps["closed"].get("pairs") or []
+        v["ps.pair"], v["ps.pair.share"] = "undefined here, because no site pair has a repeated confusion", "0%"
         if pairs:
             p0 = pairs[0]
             nm = lambda n, i: n if n else f"site {i}"
@@ -145,6 +146,9 @@ def values(root, summary, ps, leak):
             v[f"lk.open.{q}.acc"] = _p(e["accuracy"]["mean"])
             for stat in ("mi_fano", "mi_ce", "mi_plugin"):
                 v[f"lk.open.{q}.{stat[3:]}"] = _bits(e[stat]["point"]["mean"])
+    for k in [k for k in v if k.endswith(".s0")]:          # the docs name three seeds; a run with fewer seeds shows n/a
+        for i in (1, 2):
+            v.setdefault(f"{k[:-3]}.s{i}", "n/a")
     return v
 
 
