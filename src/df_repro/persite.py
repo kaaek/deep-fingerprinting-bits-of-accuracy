@@ -1,16 +1,15 @@
-"""Per-site error analysis, computed offline from the saved per-trace scores (no GPU, no model, no dataset).
+"""Per-site error analysis of the closed-world model, computed offline from the saved scores (no GPU, no model, no dataset).
 
-    python -m df_repro.persite --runs runs --out runs/persite.json              # seeds 0 1 2
-    python -m df_repro.persite --runs runs --npz data/awf/tor_100w_2500tr.npz   # also put site names in the output
+    python -m df_repro.persite --runs runs/v2 --out runs/v2/results/persite.json
+    python -m df_repro.persite --runs runs/v2 --npz data/awf/tor_100w_2500tr.npz   # also put site names in the output
 
 The question is whether the DF decoder is about equally accurate on all 100 monitored sites, or whether a few sites
-carry most of the errors. Three views, each read from runs/seedN/scores/*.npz:
+carry most of the errors. Two views, both read from runs/seedN/scores/closed.npz (the arg-max of the saved log-softmax):
 
-  closed   threshold.npz, mon_test, no threshold: recall, precision and F1 per site, the confusion matrix, the most
-           confused site pairs, and the share of all errors that comes from the worst 5 and worst 10 sites.
-  open     threshold.npz at the selected tau: which sites are missed (a monitored trace is rejected) and which sites
-           receive the false alarms (an unmonitored trace is accepted and called site s).
-  drift    drift.npz: per-site recall at each age of the test traces, and which sites fall first.
+  closed   the closed-world test split: recall, precision and F1 per site, the confusion matrix, the most confused site
+           pairs, and the share of all errors that comes from the worst k sites.
+  drift    the time-drift sets: per-site recall at each age of the test traces, which sites fall first, and the share of
+           the errors that comes from the worst 5 sites at each age.
 
 "Worst" sites are the ones with the most errors in that seed. Because errors are rare, even a perfectly even decoder
 puts more than 5% of them in its worst 5 sites by chance, so every share is printed next to that even-spread baseline
@@ -25,13 +24,11 @@ from pathlib import Path
 
 import numpy as np
 
-from . import openworld as ow
 from . import runlog
-from .drift import AGES
+from .drift import AGES, DRIFT_AGES
 
 N_SITES = 100
 WEAK = 0.90            # a site "falls" when its recall at an age is below this
-PRECISION_RATIO = 100  # unmonitored : monitored visits for the per-site precision in the open world
 ALL = [0, 1, 2]
 CURVE_KS = (1, 2, 3, 5, 10, 20, 50, 100)   # "the worst k sites" for the cumulative error-share curves
 
@@ -202,60 +199,13 @@ def closed_world(mon_by_seed, names=None, n=N_SITES, k_pairs=10):
             "confusion_mean": mean_cm}
 
 
-# ---------------------------------------------------------------- open world
-def open_site_counts(mon, unm, tau, n=N_SITES):
-    """Per-site counts at threshold tau. mon: y, pred, conf (monitored test); unm: pred, conf (unmonitored test).
-    ok: flagged with the right site. missed: rejected (conf < tau). wrong: flagged with another site.
-    false_alarms: unmonitored traces flagged and called this site."""
-    y = np.asarray(mon["y"], dtype=np.int64)
-    flagged = np.asarray(mon["conf"]) >= tau
-    right = np.asarray(mon["pred"]) == y
-    count = lambda mask, v: np.bincount(v[mask], minlength=n)
-    fa = np.bincount(np.asarray(unm["pred"], dtype=np.int64)[np.asarray(unm["conf"]) >= tau], minlength=n)
-    return {"support": np.bincount(y, minlength=n), "ok": count(flagged & right, y), "missed": count(~flagged, y),
-            "wrong": count(flagged & ~right, y), "false_alarms": fa, "n_unmonitored": int(len(unm["conf"]))}
-
-
-def open_world(sc_by_seed, taus, names=None, n=N_SITES, ratio=PRECISION_RATIO):
-    """sc_by_seed: {seed: {"mon_test": {...}, "unm_test": {...}}}, taus: {seed: selected tau}."""
-    per_seed, rows = {}, {k: [] for k in ("recall", "miss_rate", "wrong_rate", "false_alarm_rate", "precision")}
-    miss_e, fa_e, support = {}, {}, {}
-    for s, sc in sc_by_seed.items():
-        c = open_site_counts(sc["mon_test"], sc["unm_test"], taus[s], n)
-        sup = np.maximum(c["support"], 1)
-        tp_rate, fpr_s = c["ok"] / sup, c["false_alarms"] / c["n_unmonitored"]
-        with np.errstate(divide="ignore", invalid="ignore"):
-            p = np.where(tp_rate + n * ratio * fpr_s > 0, tp_rate / (tp_rate + n * ratio * fpr_s), np.nan)
-        for key, v in ("recall", tp_rate), ("miss_rate", c["missed"] / sup), ("wrong_rate", c["wrong"] / sup), ("false_alarm_rate", fpr_s), ("precision", p):
-            rows[key].append(v)
-        miss_e[s], fa_e[s], support[s] = c["missed"], c["false_alarms"], c["support"]
-        m, f = int(c["missed"].sum()), int(c["false_alarms"].sum())
-        per_seed[s] = {"tau": taus[s], "site_ok": int(c["ok"].sum()), "missed": m, "wrong_site": int(c["wrong"].sum()), "false_alarms": f,
-                       "miss_top5_share": top_share(c["missed"], 5), "miss_top10_share": top_share(c["missed"], 10),
-                       "miss_even_top5": even_share(m, 5, c["support"]), "miss_even_top10": even_share(m, 10, c["support"]),
-                       "fa_top5_share": top_share(c["false_alarms"], 5), "fa_top10_share": top_share(c["false_alarms"], 10),
-                       "fa_even_top5": even_share(f, 5, np.ones(n)), "fa_even_top10": even_share(f, 10, np.ones(n)),
-                       "sites_with_false_alarms": int((c["false_alarms"] > 0).sum())}
-    seeds = list(sc_by_seed)
-    ms_ = {k: stack_ms(v) for k, v in rows.items()}
-    miss_mean, fa_mean = np.mean([miss_e[s] for s in seeds], axis=0), np.mean([fa_e[s] for s in seeds], axis=0)
-    summ = {k: mean_std([per_seed[s][k] for s in seeds]) for k in per_seed[seeds[0]] if k != "tau"}
-    cols = dict(recall=ms_["recall"]["mean"], miss_rate=ms_["miss_rate"]["mean"], precision=ms_["precision"]["mean"])
-    return {"per_seed": per_seed, "ratio": ratio, "sites": ms_, "summary": summ,
-            "worst_missed": _site_table(worst_sites(miss_mean, 10), names, missed=miss_mean, **cols),
-            "worst_false_alarms": _site_table(worst_sites(fa_mean, 10), names, false_alarms=fa_mean,
-                                              false_alarm_rate=ms_["false_alarm_rate"]["mean"], **cols),
-            "stability_missed": stability(miss_e), "stability_false_alarms": stability(fa_e),
-            "curve_missed": share_curve(miss_e, support), "curve_false_alarms": share_curve(fa_e, {s: np.ones(n) for s in seeds})}
-
-
 # ---------------------------------------------------------------- time drift
 def drift_ages(drift_by_seed, baseline_recall, names=None, n=N_SITES, weak=WEAK):
     """drift_by_seed: {seed: {age: {"y", "pred"}}} for the closed-world model; baseline_recall: {seed: per-site
     recall on the ordinary test split}. Returns per-age tables, the age each site first falls below `weak`
     (using the mean over seeds), and how stable the weak sites are between the first and the last age."""
     seeds = list(drift_by_seed)
-    ages = [a for a in AGES if all(a in drift_by_seed[s] for s in seeds)]
+    ages = [a for a in DRIFT_AGES if all(a in drift_by_seed[s] for s in seeds)]
     base = stack_ms([baseline_recall[s] for s in seeds])["mean"]
     out, rec_mean, errs_age = {}, {}, {}
     for a in ages:
@@ -307,56 +257,32 @@ def load_names(npz):
 
 
 def analyze(runs, seeds=ALL, names=None):
-    """The full analysis from runs/seedN/scores/{threshold,drift}.npz (+ .json for the target FPR)."""
+    """The analysis from runs/seedN/scores/closed.npz: the closed-world test split and the drift ages (arg-max of the saved
+    log-softmax). Returns {"closed": ..., "drift": ...}; no threshold and no open-world traces are involved."""
     runs = Path(runs)
-    sc, taus, drift_sc, baseline = {}, {}, {}, {}
+    closed_sc, drift_sc, baseline = {}, {}, {}
     for s in seeds:
-        d = runs / f"seed{s}" / "scores"
-        thr = runlog.load_scores(d / "threshold.npz")
-        info = json.loads((d / "threshold.json").read_text())
-        sc[s] = thr
-        taus[s] = ow.pick_tau(thr["mon_valid"]["conf"], thr["unm_valid"]["conf"], info["target_fpr"])
-        if (d / "drift.npz").exists():
-            raw = runlog.load_scores(d / "drift.npz")
-            drift_sc[s] = {a: {"y": v["y"], "pred": v["pred"]} for a, v in
-                           ((a, raw[f"{a}__threshold"]) for a in AGES if f"{a}__threshold" in raw)}
-    closed = closed_world({s: {"y": sc[s]["mon_test"]["y"], "pred": sc[s]["mon_test"]["pred"]} for s in seeds}, names)
+        sc = runlog.load_scores(runs / f"seed{s}" / "scores" / "closed.npz")
+        closed_sc[s] = {"y": sc["closed"]["y"], "pred": sc["closed"]["logp"].argmax(1)}
+        drift_sc[s] = {a: {"y": sc[a]["y"], "pred": sc[a]["logp"].argmax(1)} for a in DRIFT_AGES if a in sc}
+    closed = closed_world(closed_sc, names)
     for s in seeds:
-        baseline[s] = prf(confusion(sc[s]["mon_test"]["y"], sc[s]["mon_test"]["pred"]))[0]
-    res = {"seeds": list(seeds), "n_sites": N_SITES, "names": names, "closed": closed,
-           "open": open_world({s: {"mon_test": sc[s]["mon_test"], "unm_test": sc[s]["unm_test"]} for s in seeds}, taus, names)}
-    if len(drift_sc) == len(seeds):
+        baseline[s] = prf(confusion(closed_sc[s]["y"], closed_sc[s]["pred"]))[0]
+    res = {"seeds": list(seeds), "n_sites": N_SITES, "names": names, "closed": closed}
+    if all(drift_sc[s] for s in seeds):
         res["drift"] = drift_ages(drift_sc, baseline, names)
     return res
 
 
 def verify(res, runs):
-    """Compare the headline numbers with the stored files of the earlier stages. -> list of mismatches (empty if equal):
-    closed-world accuracy with metrics.json, tau, misses, false alarms and right-site count with
-    openworld/results.json, and the closed-world accuracy at each age with drift.json."""
+    """Compare the closed-world accuracy with metrics.json of each seed. -> list of mismatches (empty if equal)."""
     runs, bad = Path(runs), []
-    read = lambda p: json.loads(p.read_text()) if p.exists() else None
     for s in res["seeds"]:
-        m, o = read(runs / f"seed{s}" / "metrics.json"), read(runs / f"seed{s}" / "openworld" / "results.json")
-        if m and abs(m["test_accuracy"] - res["closed"]["per_seed"][s]["accuracy"]) > 1e-9:
-            bad.append(f"seed {s}: closed accuracy {res['closed']['per_seed'][s]['accuracy']} vs metrics.json {m['test_accuracy']}")
-        if o:
-            mine = res["open"]["per_seed"][s]
-            row = next((r for r in o["rows"] if r["tau"] == o["tau_selected"]), None)
-            if mine["tau"] != o["tau_selected"]:
-                bad.append(f"seed {s}: tau {mine['tau']} vs stored {o['tau_selected']}")
-            if row:
-                for key, stored in (("missed", row["counts"]["fn"]), ("false_alarms", row["counts"]["fp"]),
-                                    ("site_ok", row["counts"]["site_ok"])):
-                    if mine[key] != stored:
-                        bad.append(f"seed {s}: {key} {mine[key]} vs openworld/results.json {stored}")
-    stored = read(runs / "drift.json")
-    if stored and "drift" in res:
-        for s in res["seeds"]:
-            for a, rec in res["drift"]["by_age"].items():
-                old = stored["per_seed"].get(str(s), {}).get("closed", {}).get(a)
-                if old and abs(old["closed_accuracy"] - rec["per_seed"][s]["accuracy"]) > 1e-9:
-                    bad.append(f"seed {s}, age {a}: accuracy {rec['per_seed'][s]['accuracy']} vs drift.json {old['closed_accuracy']}")
+        p = runs / f"seed{s}" / "metrics.json"
+        if p.exists():
+            m = json.loads(p.read_text())
+            if abs(m["test_accuracy"] - res["closed"]["per_seed"][s]["accuracy"]) > 1e-9:
+                bad.append(f"seed {s}: closed accuracy {res['closed']['per_seed'][s]['accuracy']} vs metrics.json {m['test_accuracy']}")
     return bad
 
 
@@ -371,9 +297,9 @@ def write(res, path, confusion_path=None):
 
 def main():
     ap = argparse.ArgumentParser(description="per-site error analysis from saved scores")
-    ap.add_argument("--runs", default="runs")
+    ap.add_argument("--runs", default="runs/v2")
     ap.add_argument("--seeds", type=int, nargs="+", default=ALL)
-    ap.add_argument("--out", default="runs/persite.json")
+    ap.add_argument("--out", default="runs/v2/results/persite.json")
     ap.add_argument("--confusion", help="also save the seed-mean confusion matrix here (.npy)")
     ap.add_argument("--npz", help="the closed-world dataset, only to read the site names")
     a = ap.parse_args()
@@ -381,11 +307,9 @@ def main():
     write(res, a.out, a.confusion)
     bad = verify(res, a.runs)
     print("MISMATCH:\n  " + "\n  ".join(bad) if bad else "headline numbers equal the stored files")
-    c, o = res["closed"]["summary"], res["open"]["summary"]
+    c = res["closed"]["summary"]
     print(f"closed: accuracy {c['accuracy']['mean']:.4f}, worst-5 share {c['top5_share']['mean']:.3f} "
           f"(even {c['even_top5']['mean']:.3f}), worst-10 share {c['top10_share']['mean']:.3f} (even {c['even_top10']['mean']:.3f})")
-    print(f"open: false-alarm worst-10 share {o['fa_top10_share']['mean']:.3f} (even {o['fa_even_top10']['mean']:.3f}); "
-          f"miss worst-10 share {o['miss_top10_share']['mean']:.3f} (even {o['miss_even_top10']['mean']:.3f})")
     print("wrote", a.out)
 
 

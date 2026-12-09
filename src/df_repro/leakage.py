@@ -222,3 +222,122 @@ def evaluate(y, logp, classes=None, n_boot=1000, n_perm=20, seed=0, curve=True, 
     if sites:
         out["per_site"] = per_site(y_idx, t["pred"], t["rank"], t["ce"], M)
     return out
+
+
+# ------------------------------------------------------------------ open world (Standard model)
+# X is one of the 100 monitored sites or "unmonitored" (K = 101 values, the last one is "unmonitored"). The answer set is the
+# same 101 values: the guesser names a site or says "unmonitored" (openworld.answers). Maximal leakage depends on the prior only
+# through its support, so it needs no base rate. The three mutual-information bounds need a prior: I set it from the base rate
+# r (unmonitored visits per monitored visit), uniform among the monitored sites:
+#     P(unmonitored) = r / (1 + r),   P(site i) = 1 / (100 (1 + r)) for each of the 100 sites.
+# The bounds are not comparable with the 100-site closed-world numbers: the largest mutual information is now H(X) of that
+# prior (not log2 100), and the answer set has one more value.
+OPEN_STATS = ("leakage_cm", "accuracy", "mi_fano", "mi_ce", "mi_plugin")
+
+
+def open_prior(ratio, n_sites=100):
+    """Prior over the 100 sites and "unmonitored" (last entry) at base rate `ratio`, uniform among the sites."""
+    return np.concatenate([np.full(n_sites, 1.0 / (n_sites * (1.0 + ratio))), [ratio / (1.0 + ratio)]])
+
+
+def entropy_bits(p):
+    p = np.asarray(p, dtype=float)
+    p = p[p > 0]
+    return float(-(p * np.log2(p)).sum())
+
+
+def fano_prior(acc, pi):
+    """Fano lower bound on I(X; guess) in bits for a prior `pi` over K values and the success probability `acc` of the
+    guesser under that prior: H(X) - h(Pe) - Pe log2(K - 1). Clipped at 0."""
+    pe = 1.0 - acc
+    return float(max(0.0, entropy_bits(pi) - h2(pe) - pe * np.log2(len(pi) - 1)))
+
+
+def plugin_mi_prior(P, pi):
+    """I(X; guess) in bits for the channel P[x, guess] = P(guess | x) and the prior `pi`."""
+    P, pi = np.asarray(P, dtype=float), np.asarray(pi, dtype=float)
+    J = P * pi[:, None]
+    py = J.sum(0, keepdims=True)
+    with np.errstate(divide="ignore", invalid="ignore"):
+        t = J * np.log2(J / (pi[:, None] * py))
+    return float(np.nansum(np.where(J > 0, t, 0.0)))
+
+
+def log_w_unmonitored(ratio, n_train_monitored, n_train_unmonitored):
+    """log of the weight that turns the model's posterior (learned under the training mix) into the posterior under the prior at
+    `ratio`, for the class "unmonitored" relative to a site: log(ratio * n_train_monitored / n_train_unmonitored). The 100 sites
+    were trained with the same number of traces each, so their weights are equal."""
+    return float(np.log(ratio) + np.log(n_train_monitored) - np.log(n_train_unmonitored))
+
+
+def open_trace_ce(lp_true, lp_sites, lp_unm, is_unm, ratio, n_train_monitored, n_train_unmonitored):
+    """Cross-entropy in bits of each trace's true class under the Standard model's posterior moved to the prior at `ratio`.
+    lp_*: natural logs of the model's probability of the true output, of the summed probability of the 100 sites and of
+    "unmonitored". The posterior of the true class is q_true * w_true / (S + q_unm * w_unm), with w of a site = 1."""
+    lw = log_w_unmonitored(ratio, n_train_monitored, n_train_unmonitored)
+    lp_true, lp_sites, lp_unm = (np.asarray(v, dtype=np.float64) for v in (lp_true, lp_sites, lp_unm))
+    num = lp_true + np.where(is_unm, lw, 0.0)
+    den = np.logaddexp(lp_sites, lp_unm + lw)
+    return -(num - den) / LN2
+
+
+def open_stats_from(y_m, a_m, ce_m, a_u, ce_u, ratios, n_sites=100, n_site_class=None):
+    """The open-world statistics of one (re)sample. y_m, a_m: true site and answer of the monitored traces (answer 100 =
+    "unmonitored"); a_u: answers of the unmonitored traces; ce_m, ce_u: {ratio: per-trace cross-entropy in bits}.
+    n_site_class: monitored traces per site in the original sample (stratified resamples keep it). -> dict."""
+    K = n_sites + 1
+    n_site_class = np.bincount(y_m, minlength=n_sites) if n_site_class is None else n_site_class
+    C = np.bincount(y_m * K + a_m, minlength=K * K).reshape(K, K).astype(float)
+    C[n_sites] = np.bincount(a_u, minlength=K)
+    P = conditional(C)
+    out = {"leakage_cm": leakage_from_conditional(P), "by_ratio": {}}
+    for r in ratios:
+        pi = open_prior(r, n_sites)
+        ce_sites = _class_mean(y_m, ce_m[r], n_sites, n_site_class).mean()
+        ce = pi[:n_sites].sum() * ce_sites + pi[n_sites] * float(np.mean(ce_u[r]))
+        acc = float((pi * np.diag(P)).sum())
+        out["by_ratio"][str(r)] = {"entropy": entropy_bits(pi), "accuracy": acc, "mi_fano": fano_prior(acc, pi),
+                                   "mi_ce": float(max(0.0, entropy_bits(pi) - ce)), "mi_plugin": plugin_mi_prior(P, pi)}
+    return out
+
+
+def evaluate_open(mon, unm, t, n_train_monitored, n_train_unmonitored, ratios=(1, 100), n_sites=100, n_boot=200, n_perm=3, seed=0, alpha=0.05):
+    """Open-world leakage of the Standard model at the log-odds threshold t (tau = logistic(t); t = -inf is the arg-max rule).
+    mon: pred, z, y, lp_true, lp_sites, lp_unm (monitored test traces); unm: the same for the unmonitored test traces.
+    -> JSON-ready dict: {"K", "log2K", "max_leakage": {point, ci, null}, "by_ratio": {r: {entropy, <stat>: {point, ci}, ...}}, "checks"}.
+    The interval is a 95% bootstrap (monitored traces resampled inside each site, unmonitored traces resampled freely)."""
+    from .openworld import answers
+    K = n_sites + 1
+    y_m = np.asarray(mon["y"]).astype(np.int64)
+    a_m, a_u = answers(mon["pred"], mon["z"], t, n_sites).astype(np.int64), answers(unm["pred"], unm["z"], t, n_sites).astype(np.int64)
+    ce_m = {r: open_trace_ce(mon["lp_true"], mon["lp_sites"], mon["lp_unm"], False, r, n_train_monitored, n_train_unmonitored) for r in ratios}
+    ce_u = {r: open_trace_ce(unm["lp_true"], unm["lp_sites"], unm["lp_unm"], True, r, n_train_monitored, n_train_unmonitored) for r in ratios}
+    point = open_stats_from(y_m, a_m, ce_m, a_u, ce_u, ratios, n_sites)
+    flat = lambda d: {"leakage_cm": d["leakage_cm"], **{f"{k}@{r}": v for r, e in d["by_ratio"].items() for k, v in e.items() if k != "entropy"}}
+    rng = np.random.default_rng(seed)
+    n_site_class, draws = np.bincount(y_m, minlength=n_sites), []
+    for _ in range(n_boot):
+        i = _stratified_index(y_m, n_sites, rng)
+        j = rng.integers(0, len(a_u), len(a_u))
+        draws.append(flat(open_stats_from(y_m[i], a_m[i], {r: ce_m[r][i] for r in ratios}, a_u[j], {r: ce_u[r][j] for r in ratios}, ratios, n_sites, n_site_class)))
+    ci = {k: [float(np.quantile([d[k] for d in draws], alpha / 2)), float(np.quantile([d[k] for d in draws], 1 - alpha / 2))] for k in draws[0]} if draws else {}
+    # null: the answers carry no information about the class (shuffled across all traces); the true leakage is 0
+    null = []
+    all_y = np.concatenate([y_m, np.full(len(a_u), n_sites)])
+    all_a = np.concatenate([a_m, a_u])
+    for _ in range(n_perm):
+        sh = rng.permutation(all_a)
+        P = conditional(np.bincount(all_y * K + sh, minlength=K * K).reshape(K, K).astype(float))
+        null.append(leakage_from_conditional(P))
+    res = {"K": K, "log2K": float(np.log2(K)), "t": None if not np.isfinite(t) else float(t), "n_monitored": int(len(a_m)),
+           "n_unmonitored": int(len(a_u)),
+           "max_leakage": {"point": point["leakage_cm"], "ci": ci.get("leakage_cm"), "null": float(np.mean(null)) if null else None},
+           "by_ratio": {}, "checks": {}}
+    for r in ratios:
+        p = point["by_ratio"][str(r)]
+        res["by_ratio"][str(r)] = {"entropy": p["entropy"], "accuracy": p["accuracy"],
+                                   **{k: {"point": p[k], "ci": ci.get(f"{k}@{r}")} for k in ("mi_fano", "mi_ce", "mi_plugin")}}
+        res["checks"][str(r)] = {"fano<=plugin": bool(p["mi_fano"] <= p["mi_plugin"] + TOL),
+                                 "plugin<=max_leakage": bool(p["mi_plugin"] <= point["leakage_cm"] + TOL),
+                                 "mi<=entropy": bool(max(p["mi_plugin"], p["mi_ce"]) <= p["entropy"] + TOL)}
+    return res

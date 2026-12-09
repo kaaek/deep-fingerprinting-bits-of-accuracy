@@ -1,25 +1,24 @@
 """Run logs: everything a stage computes is saved so tables, figures and the report can be rebuilt offline.
 
-Layout of one run directory (runs/seedN/, all gitignored):
+Layout of one run root (runs/v2/ for example, all gitignored), one folder per seed:
 
-    metrics.json, df_awf100.pt          closed-world training (train.py)
-    train_history.json                  per-epoch loss, accuracies, learning rate, epoch time
-    openworld/results.json              threshold method: tau grid rows with counts (openworld.py)
-    standard/results.json, df_standard.pt, train_history.json
-    scores/threshold.npz (+ .json)      per-trace outputs of the closed-world model, per split
-    scores/standard.npz  (+ .json)      per-trace outputs of the Standard model, per split
-    scores/drift.npz     (+ .json)      both models on every time-drift file
-    scores/crossdata.npz (+ .json)      closed-world model on the Drift90 crawl (superior, inferior)
-    scores/leakage.npz   (+ .json)      full log-softmax for the leakage metrics (leakscores.py): closed-world test, drift ages,
-                                        Drift90 sets; fields <model>_logp (model = threshold or standard) and y
-    regen/                              output of `python -m df_repro.regen` (never overwrites the above)
+    seedN/df_awf100.pt, metrics.json, train_history.json     closed-world training (train.py, unchanged)
+    seedN/standard/df_standard.pt, train_history.json        Standard model training (standard.py)
+    seedN/scores/closed.npz   (+ .json)   closed-world model: full log-softmax on the closed-world test split, the
+                                          drift ages and the Drift90 sets (splits closed, 10d, 2w, 4w, 6w, drift90_superior,
+                                          drift90_inferior; fields y, logp)
+    seedN/scores/standard.npz (+ .json)   Standard model: monitored and unmonitored validation and test traces
+                                          (splits mon_valid, mon_test, unm_valid, unm_test) and the drift ages (drift_<age>)
+    results/*.json, figures/*.png|pdf     derived offline from the scores by regen.py (never read a weight file)
 
-The .npz keys are `<split>__<field>`. Splits: mon_valid, mon_test, unm_valid, unm_test (drift: <age>__<model>__<field>).
-Scores are stored so that every threshold metric can be recomputed *exactly*:
-  * `conf` is the live float32 max-softmax the threshold is compared with; `lse_gap` = log(sum of the other 99 softmax
-    terms / top term) in float64 is stored as float32 and carries the resolution lost to rounding near 1.
-  * Standard model: `site_score` is the live float32 sum of the 100 site probabilities, `p_unm` the unmonitored class
-    probability, `logit_gap` = logit(unmonitored) - logsumexp(site logits).
+The .npz keys are `<split>__<field>`. Fields:
+  * closed model: `y`, `logp` = full log-softmax over the 100 sites (float32, natural log).
+  * Standard model: `pred` = arg-max over the 101 outputs (100 = unmonitored), `p_max` = its softmax probability as
+    float32, `z` = log(p_max / (1 - p_max)) computed in float64 from the logits. The decision rule compares `z` with
+    logit(tau), because a float32 p_max cannot tell apart values that are closer to 1 than 6e-8 (see docs/open-world.md).
+    `lp_sites` = log of the summed probability of the 100 sites, `lp_unm` = log probability of "unmonitored",
+    `lp_true` = log probability of the true output. These three give the cross-entropy bound of the open-world leakage
+    at any prior without storing the 101-column matrix.
 """
 import hashlib
 import json
@@ -37,54 +36,41 @@ def to_input(xb, device):
     """int8 [b, 5000] -> float [b, 1, 5000] (same as train.to_input; copied to avoid a circular import)."""
     return xb.to(device).float().unsqueeze(1)
 
-THRESHOLD_FIELDS = ("conf", "pred", "margin", "lse_gap")
-STANDARD_FIELDS = ("pred", "site_pred", "p_unm", "site_score", "p_max", "logit_gap")
-DTYPES = {"conf": np.float32, "margin": np.float32, "lse_gap": np.float32, "p_unm": np.float32,
-          "site_score": np.float32, "p_max": np.float32, "logit_gap": np.float32,
-          "pred": np.int16, "pred_shared": np.int16, "site_pred": np.int16, "y": np.int16, "pool_index": np.int32}
+STANDARD_FIELDS = ("pred", "p_max", "z", "lp_sites", "lp_unm")
+DTYPES = {"p_max": np.float32, "z": np.float64, "logp": np.float32, "lp_sites": np.float64, "lp_unm": np.float64,
+          "lp_true": np.float64, "pred": np.int16, "y": np.int16, "pool_index": np.int32}
 
 
 @torch.no_grad()
-def threshold_scores(model, x, device, batch_size=256):
-    """One forward pass of the closed-world model -> dict of arrays (see module doc).
-    `conf`/`pred` are computed exactly as `openworld.softmax_scores` does."""
+def standard_scores(model, x, device, y=None, batch_size=256):
+    """One forward pass of the Standard model (n_sites + 1 outputs) -> dict of arrays (see the module doc).
+    Everything is computed in float64 from the logits, except `p_max` (the float32 softmax maximum, kept only to measure what
+    float32 would change). With the true labels `y` it also returns `lp_true`, the log-probability of the true output."""
     model.eval()
-    out = {k: [] for k in THRESHOLD_FIELDS}
+    out = {k: [] for k in STANDARD_FIELDS + (("lp_true",) if y is not None else ())}
     for i in range(0, len(x), batch_size):
         logits = model(to_input(torch.from_numpy(x[i:i + batch_size]), device))
-        c, k = logits.softmax(1).max(1)
-        top2 = logits.topk(2, dim=1).values.double()
         lg = logits.double()
-        rest = torch.logsumexp(lg, 1) - top2[:, 0]                 # log(1 + sum_{j!=top} e^{l_j - l_top})
-        out["conf"].append(c.cpu().numpy())
+        n_out = lg.shape[1]
+        top, k = lg.max(1)
+        others = lg.scatter(1, k[:, None], float("-inf"))   # drop the top output, keep the rest
+        r = torch.logsumexp(others, 1) - top                # log R, R = sum_{j != k} e^{l_j - l_top}; exact in float64
+        lp = torch.log_softmax(lg, 1)
         out["pred"].append(k.cpu().numpy())
-        out["margin"].append((top2[:, 0] - top2[:, 1]).float().cpu().numpy())
-        out["lse_gap"].append(torch.log(torch.expm1(rest).clamp_min(1e-300)).float().cpu().numpy())
-    return _cast({k: np.concatenate(v) for k, v in out.items()})
-
-
-@torch.no_grad()
-def standard_scores(model, x, device, n_sites=100, batch_size=256):
-    """One forward pass of the Standard model (n_sites + 1 outputs) -> dict of arrays (see module doc)."""
-    model.eval()
-    out = {k: [] for k in STANDARD_FIELDS}
-    for i in range(0, len(x), batch_size):
-        logits = model(to_input(torch.from_numpy(x[i:i + batch_size]), device))
-        p = logits.softmax(1).cpu().numpy()
-        lg = logits.double()
-        out["pred"].append(p.argmax(1))
-        out["site_pred"].append(p[:, :n_sites].argmax(1))
-        out["p_unm"].append(p[:, n_sites])
-        out["site_score"].append(p[:, :n_sites].sum(1))
-        out["p_max"].append(p.max(1))
-        out["logit_gap"].append((lg[:, n_sites] - torch.logsumexp(lg[:, :n_sites], 1)).float().cpu().numpy())
+        out["p_max"].append(logits.softmax(1).max(1).values.cpu().numpy())
+        out["z"].append((-r).cpu().numpy())
+        out["lp_sites"].append(torch.logsumexp(lp[:, :n_out - 1], 1).cpu().numpy())
+        out["lp_unm"].append(lp[:, n_out - 1].cpu().numpy())
+        if y is not None:
+            yb = torch.from_numpy(np.asarray(y[i:i + batch_size], dtype=np.int64)).to(device)
+            out["lp_true"].append(lp.gather(1, yb[:, None])[:, 0].cpu().numpy())
     return _cast({k: np.concatenate(v) for k, v in out.items()})
 
 
 @torch.no_grad()
 def logp_scores(model, x, device, batch_size=256):
-    """Full log-softmax of a model on traces -> float32 [n, outputs] (natural log). Needed by the leakage metrics, which use
-    the whole posterior (top-k, rank, cross-entropy) and not only the top-1 guess saved by `threshold_scores`."""
+    """Full log-softmax of a model on traces -> float32 [n, outputs] (natural log). The leakage metrics, the guessing curve and
+    the per-site analysis use the whole posterior, not only the top-1 guess."""
     model.eval()
     out = []
     for i in range(0, len(x), batch_size):
