@@ -178,9 +178,9 @@ Each seed retrains from scratch. The unmonitored test part has 319,991 traces pe
 
 At a 100:1 base rate fewer than half of the alarms are correct. At 1000:1 only about 1 in 12 is.
 
-The figure `docs/open-world.png` (regenerated from seed 0 on the full pool) shows the same result. The left panel is precision against base rate for each tau, with the Standard model as dashed lines. The right panel is the precision-recall curve for each ratio, with an x at the selected tau.
+The figure `docs/figures/open_world.png` (regenerated from seed 0 on the full pool) shows the same result. The left panel is precision against base rate for each tau, with the Standard model as dashed lines. The right panel is the precision-recall curve for each ratio, with an x at the selected tau. Colors come from the Okabe-Ito palette, and the lines also differ in style, so the figure reads in grayscale. A PDF copy sits beside the PNG.
 
-![precision versus base rate, and precision-recall curves](open-world.png)
+![precision versus base rate, and precision-recall curves](figures/open_world.png)
 
 The first run of this experiment used 100,000 sampled pool traces and the old weights. It gave tau 0.9999992847, TPR 92.77%, FPR 1.055% and precision 98.9 / 89.8 / 46.8 / 8.1%. The check in `runs/check/` repeats it and matches. The retrained seed 0 differs only because the pool is now 400k, and because GPU runs are not bit-exact (accuracy 99.608% against 99.58% before).
 
@@ -283,5 +283,4 @@ uv run python -m df_repro.regen --runs <runs> --seeds 0 1 2 --report report.html
 - The unmonitored traffic is one visit to each of 399,989 sites. Real users repeat a few popular sites.
 - Monitored and unmonitored traces come from the same crawl, which favours the attacker.
 - The drift files hold 100 traces per site, and ages come from file names only.
-- `matplotlib` is not in `pyproject.toml` or `uv.lock`, so a fresh environment cannot draw the figure until I install it.
 - `docs/c4.html` still shows the repo at commit `f50268a`.

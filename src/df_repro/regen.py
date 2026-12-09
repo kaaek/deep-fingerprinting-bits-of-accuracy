@@ -1,7 +1,8 @@
-"""Offline regeneration: rebuild results, tables, figure and report from the saved per-trace scores only.
+"""Offline regeneration: rebuild results, tables, figures and report from the saved per-trace scores only.
 
     python -m df_repro.regen --run-dir runs/seed0              # one seed -> runs/seed0/regen/
     python -m df_repro.regen --runs runs --seeds 0 1 2         # every seed, drift.json, multiseed.json, report.html
+    python -m df_repro.regen --runs runs --report docs/report.html   # + docs/figures/*.png and *.pdf
 
 No model, no weights, no GPU and no dataset are read: only runs/seedN/scores/*.npz (+ manifests) and the training
 histories. Nothing stored is overwritten (output goes to <run-dir>/regen or --out-dir); every regenerated number is
@@ -62,7 +63,7 @@ def _read(p):
 
 
 def plot_threshold(run_dir, out_dir, standard_results=None):
-    """Draw open_world.png from runs/seedN/scores/threshold.npz (left panel rows, right panel PR curves) and, if
+    """Draw open_world.png (and .pdf) from runs/seedN/scores/threshold.npz (left panel rows, right panel PR curves) and, if
     given, the Standard model lines (list of per-seed Standard results dicts, averaged over seeds)."""
     run = Path(run_dir)
     thr = run / "scores" / "threshold.npz"
@@ -158,8 +159,11 @@ def regen_all(runs, seeds, out_dir=None, report_out=None, plot=True):
         if stored:
             mismatches += [f"drift {m}" for m in diff(result, {k: stored[k] for k in ("per_seed", "summary")})]
     if report_out:
-        from .report import render
-        Path(report_out).write_text(render(out_view(runs, out), seeds))
+        from .report import FIG_DIR, render
+        fig_dir = Path(report_out).parent / FIG_DIR
+        Path(report_out).write_text(render(out_view(runs, out), seeds, fig_dir=fig_dir))
+        if plot and (runs / f"seed{seeds[0]}" / "scores" / "threshold.npz").exists():     # open-world figure, seed 0
+            plot_threshold(runs / f"seed{seeds[0]}", fig_dir, std_results or None)
     return mismatches
 
 

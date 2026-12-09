@@ -22,7 +22,7 @@ Done:
 - DF's "Standard" model (an extra output class for unmonitored traffic), seeds 0, 1 and 2.
 - Time drift for the same 3 seeds, with both methods.
 - Per-trace scores are saved, so every table and figure rebuilds offline.
-- `pytest` passes (32 tests, no GPU or dataset needed).
+- `pytest` passes (33 tests, no GPU or dataset needed).
 
 The headline result: the threshold method keeps a true positive rate of 92.8% at a false positive rate of 1.04%. That looks good, but precision falls to 47% when unmonitored visits outnumber monitored ones 100 to 1. After 6 weeks of drift, closed-world accuracy falls from 99.5% to 90.6%.
 
@@ -31,13 +31,12 @@ Open:
 - The next relaxation is not chosen. Candidates are fewer training traces, imbalanced classes, shorter inputs, a cross-dataset test and a per-site error analysis. See [what to do next](#what-to-do-next).
 - Only 3 seeds, so the standard deviations are rough.
 - `docs/c4.html` is out of date (it describes commit `f50268a`, before seeds, Standard model and drift).
-- `matplotlib` is not in `pyproject.toml` or `uv.lock`. The plot needs it.
 
 ## Start here tomorrow
 
 1. Read this README, then `docs/results.md` (all numbers in one place).
-2. Run `uv sync` and `PYTHONPATH=src uv run pytest`. Expect 32 passed.
-3. Open `docs/open-world.png` and `docs/report.html` to see what the figures and the report look like.
+2. Run `uv sync` and `PYTHONPATH=src uv run pytest`. Expect 33 passed.
+3. Open `docs/figures/open_world.png` and `docs/report.html` to see what the figures and the report look like.
 4. Read `docs/open-world.md` sections 1 to 4. They explain base rate, threshold and precision.
 5. Pick the next relaxation (see below). Time drift is already done, so the old note "time drift is the recommended next one" is out of date.
 
@@ -115,10 +114,10 @@ I need [uv](https://docs.astral.sh/uv/) and, for real training, an NVIDIA GPU. I
 ```bash
 uv sync                  # about 3 GB of CUDA wheels
 export PYTHONPATH=src    # or prefix each command with it
-uv run pytest            # 32 tests, no real data needed
+uv run pytest            # 33 tests, no real data needed
 ```
 
-`matplotlib` is not pinned. The `.venv` here already has it; on a fresh checkout I run `uv pip install matplotlib` before I make plots.
+`matplotlib` is pinned in `pyproject.toml` and `uv.lock`, so `uv sync` installs it. All figures use the Agg backend, so no display is needed.
 
 ## Data
 
@@ -180,10 +179,10 @@ uv run python -m df_repro.train --npz data/synthetic.npz --limit 2000 --epochs 1
 | `runs/multiseed.json` | mean and std over seeds 0 to 2 |
 | `runs/drift.json` | time-drift results |
 | `runs/check/` | seed 0 reproduction check on a 100k pool sample |
-| `docs/open-world.png` | the main figure |
+| `docs/figures/*.png`, `*.pdf` | every figure of the report, one file per figure (PNG to view, PDF for vector use) |
 | `docs/report.html` | the generated report |
 
-To rebuild every table and figure without a GPU, I run `uv run python -m df_repro.regen --runs <runs> --seeds 0 1 2 --report report.html`. It prints any number that differs from the stored files.
+To rebuild every table and figure without a GPU, I run `uv run python -m df_repro.regen --runs <runs> --seeds 0 1 2 --report report.html`. It prints any number that differs from the stored files. The figures are drawn by `src/df_repro/figures.py`, which sets one academic style (Okabe-Ito colors, grid lines, titles and units on every axis). With `--report docs/report.html` the figures go to `docs/figures/` and the report shows those same files.
 
 ## Results in one table
 

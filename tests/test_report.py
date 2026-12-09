@@ -2,7 +2,12 @@ import json
 
 import numpy as np
 
-from df_repro.report import grouped_bars, line_chart, render
+import matplotlib
+
+matplotlib.use("Agg")
+
+from df_repro import figures
+from df_repro.report import render
 
 
 def fake_runs(root, with_std=True, with_drift=True):
@@ -37,16 +42,21 @@ def fake_runs(root, with_std=True, with_drift=True):
 
 def test_render_full_report(tmp_path):
     fake_runs(tmp_path)
-    page = render(tmp_path)
-    assert page.count("<svg") == 4 and "IBM+Plex+Sans" in page and "IBM Plex Mono" in page
+    page = render(tmp_path, fig_dir=tmp_path / "out" / "figures")
+    names = ["multiseed_detection_precision", "standard_precision", "drift_accuracy"]
+    assert page.count("<svg") == 1 and page.count("<img") == 3 and "IBM+Plex+Sans" in page
+    for n in names:
+        assert f'src="figures/{n}.png"' in page
+        for ext in ("png", "pdf"):
+            assert (tmp_path / "out" / "figures" / f"{n}.{ext}").stat().st_size > 1000 and "IBM Plex Mono" in page
     assert "nan" not in page.lower().replace("finance", "") and "border-radius:0" in page
     assert "<h2" in page and page.count("<h2") <= 4
 
 
 def test_render_with_missing_parts_says_so(tmp_path):
     fake_runs(tmp_path, with_std=False, with_drift=False)
-    page = render(tmp_path)
-    assert "has not been run" in page and page.count("<svg") == 1
+    page = render(tmp_path, fig_dir=tmp_path / "figures")
+    assert "has not been run" in page and page.count("<svg") == 0 and page.count("<img") == 1
 
 
 def test_no_rounded_corners_or_sidebar(tmp_path):
@@ -57,8 +67,25 @@ def test_no_rounded_corners_or_sidebar(tmp_path):
     assert "sidebar" not in page and "class=\"card\"" not in page
 
 
-def test_charts_place_values_inside_axes():
-    svg = grouped_bars(["a", "b"], [("x", "#000", [0.5, 1.0])], "y", "x")
-    assert "height=\"" in svg and "50.0%" in svg
-    svg = line_chart(["a", "b"], [("s", "#000", [0.2, None], False, None, None)], "y", "x")
-    assert svg.count("<rect") >= 2
+def test_figures_use_the_given_numbers(tmp_path):
+    import matplotlib.pyplot as plt
+    paths = figures.multiseed_bars([0, 1], [("TPR", [0.5, 1.0]), ("Precision", [0.25, 0.75])], tmp_path)
+    assert [p.suffix for p in paths] == [".png", ".pdf"] and all(p.exists() for p in paths)
+    paths = figures.drift_accuracy([0, 3, 10], ["same day", "3 days", "10 days"],
+                                   [("closed", [0.99, 0.9, 0.8], [0, 0.01, float("nan")])], tmp_path)
+    assert all(p.exists() for p in paths)
+    fig, ax = figures.new_figure("A title")
+    ax.plot([0, 1], [0.2, 0.4])
+    figures.style_axes(ax, "x (unit)", "y (%)")
+    assert fig._suptitle.get_text() == "A title" and ax.get_xlabel() and ax.get_ylabel()
+    assert list(ax.lines[0].get_ydata()) == [0.2, 0.4] and ax.xaxis.get_gridlines()[0].get_visible()
+    plt.close(fig)
+
+
+def test_open_world_figure_has_titles_and_labels(tmp_path):
+    rng = np.random.default_rng(0)
+    conf_mon, conf_unm = rng.uniform(0.6, 1, 200), rng.uniform(0, 1, 500)
+    rows = [{"tau": t, "tpr": 0.95 - t / 10, "fpr": 0.5 - t / 2} for t in (0.0, 0.5, 0.999)]
+    paths = figures.open_world(conf_mon, conf_unm, rows, tmp_path,
+                               standard={"argmax": [(0.9, 0.02)], "tau1": [(0.85, 0.01)]})
+    assert all(p.exists() for p in paths) and paths[0].name == "open_world.png"

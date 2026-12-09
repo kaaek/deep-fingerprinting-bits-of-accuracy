@@ -106,11 +106,7 @@ def table_markdown(rows, ratios=RATIOS):
     return "\n".join(lines)
 
 
-# Okabe-Ito colorblind-safe palette
-OI = {"black": "#000000", "orange": "#E69F00", "sky": "#56B4E9", "green": "#009E73", "blue": "#0072B2",
-      "vermillion": "#D55E00", "purple": "#CC79A7", "gray": "#7F7F7F"}
-TAU_COLORS = [OI["gray"], OI["sky"], OI["green"], OI["black"], OI["orange"]]   # grid taus, in order
-RATIO_COLORS = [OI["blue"], OI["green"], OI["orange"], OI["purple"]]
+from .figures import OI, RATIO_COLORS, TAU_COLORS   # noqa: E402,F401  (palette lives in figures.py)
 
 
 def load_standard_lines(paths):
@@ -137,69 +133,10 @@ def mean_precision(points, ratio):
 
 
 def plot(conf_mon, conf_unm, rows, path, ratios=RATIOS, standard=None):
-    """Left: precision vs ratio for each tau (plus the Standard model if given). Right: PR curve per ratio."""
-    import matplotlib
-    matplotlib.use("Agg")
-    import matplotlib.pyplot as plt
-
-    plt.rcParams.update({
-        "font.family": "serif", "font.serif": ["DejaVu Serif", "Times New Roman", "Liberation Serif"],
-        "mathtext.fontset": "dejavuserif", "font.size": 10, "axes.titlesize": 11, "axes.labelsize": 10.5,
-        "legend.fontsize": 8, "xtick.labelsize": 9, "ytick.labelsize": 9,
-        "axes.spines.top": False, "axes.spines.right": False, "axes.axisbelow": True,
-    })
-    grid_kw = dict(color="0.6", linestyle="--", linewidth=0.5, alpha=0.5)
-
-    fig, (a1, a2) = plt.subplots(1, 2, figsize=(12, 4.8))
-    xs = np.logspace(0, 3, 50)
-    selected = max(range(len(rows)), key=lambda i: rows[i]["tau"])   # the exact validation-picked tau is the largest
-    for i, r in enumerate(rows):
-        sel = i == selected
-        color = OI["blue"] if sel else TAU_COLORS[min(i, len(TAU_COLORS) - 1)]
-        label = r"$\tau$ = 0 (closed world)" if r["tau"] == 0 else (
-            r"$\tau$ = %.8g (selected)" % r["tau"] if sel else r"$\tau$ = %g" % r["tau"])
-        a1.plot(xs, [precision_at_ratio(r["tpr"], r["fpr"], x) for x in xs], color=color,
-                lw=2.2 if sel else 1.4, label=label, zorder=3)
-    if standard:
-        for key, color, marker, label in (("argmax", OI["vermillion"], "s", "Standard model, arg-max"),
-                                          ("tau1", OI["purple"], "D", r"Standard model, $\tau$ for 1% FPR")):
-            a1.plot(xs, [mean_precision(standard[key], x) for x in xs], color=color, lw=1.8, ls="--",
-                    label=label, zorder=4)
-            mx = np.array(ratios, dtype=float)
-            a1.plot(mx, [mean_precision(standard[key], x) for x in mx], color=color, ls="none", marker=marker,
-                    ms=6, mec="white", mew=0.6, zorder=5)
-    a1.set(xscale="log", ylim=(0, 1.02), xlim=(1, 1000))
-    a1.set_xlabel("Ratio of Unmonitored to Monitored Visits")
-    a1.set_ylabel("Precision")
-    a1.set_title("Precision versus Base Rate", loc="left", fontweight="bold")
-    a1.grid(True, which="major", **grid_kw)
-    a1.legend(loc="upper center", bbox_to_anchor=(0.5, -0.2), ncol=3, frameon=False, columnspacing=1.5,
-              handlelength=2.2, labelspacing=0.4)
-    # Full threshold sweep: one operating point per distinct score (TPR/FPR via sorted counts), not a subsample.
-    # Scores are float32 and saturate at exactly 1.0, so TPR cannot go below the share of monitored traces at 1.0.
-    taus = np.unique(np.concatenate([conf_mon, conf_unm, [0.0]]))
-    sm, su = np.sort(conf_mon), np.sort(conf_unm)
-    tpr = 1 - np.searchsorted(sm, taus, side="left") / len(sm)       # share with conf >= tau
-    fpr = 1 - np.searchsorted(su, taus, side="left") / len(su)
-    for j, k in enumerate(ratios):
-        with np.errstate(invalid="ignore", divide="ignore"):
-            prec = tpr / (tpr + k * fpr)
-        a2.plot(tpr, prec, color=RATIO_COLORS[j % len(RATIO_COLORS)], lw=1.6, label=f"{k}:1", zorder=3)
-        sr = rows[selected]
-        a2.plot([sr["tpr"]], [precision_at_ratio(sr["tpr"], sr["fpr"], k)], ls="none", marker="x", ms=9,
-                color=RATIO_COLORS[j % len(RATIO_COLORS)], mew=1.8, zorder=6)
-    a2.plot([], [], ls="none", marker="x", ms=9, color="0.25", mew=1.8,
-            label=r"Selected $\tau$ = %.8g" % rows[selected]["tau"])
-    a2.set(ylim=(0, 1.02))
-    a2.set_xlabel("Recall (TPR)")
-    a2.set_ylabel("Precision")
-    a2.set_title("Precision-Recall Curves", loc="left", fontweight="bold")
-    a2.grid(True, **grid_kw)
-    a2.legend(title="Unmonitored : Monitored visits", loc="upper center", bbox_to_anchor=(0.5, -0.2), ncol=5,
-              frameon=False, columnspacing=1.2)
-    fig.tight_layout()
-    Path(path).parent.mkdir(parents=True, exist_ok=True)
-    fig.savefig(path, dpi=150, bbox_inches="tight")
+    """Open-world figure (precision against base rate, and precision-recall curves). Drawn by figures.open_world;
+    `path` is the PNG path, the PDF is written beside it."""
+    from . import figures
+    return figures.open_world(conf_mon, conf_unm, rows, Path(path).parent, name=Path(path).stem, ratios=ratios, standard=standard)
 
 
 def main():

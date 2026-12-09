@@ -141,4 +141,4 @@ uv run python -m df_repro.drift
 uv run python -m df_repro.aggregate --seeds 0 1 2
 ```
 
-Each training run takes about 75 minutes on my GPU. To rebuild the tables from saved scores only, I run `python -m df_repro.regen`.
+Each training run takes about 75 minutes on my GPU. To rebuild the tables from saved scores only, I run `python -m df_repro.regen`. With `--report docs/report.html` it also redraws every figure into `docs/figures/` (PNG and PDF). The plotted numbers are the stored ones: the figure code only draws what it is given.
