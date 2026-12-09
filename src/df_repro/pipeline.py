@@ -159,6 +159,9 @@ def finish(root, log, seeds):
     need += [root / "report" / n for n in ("full-report.md", "full-report.html")]
     need += [root / f"seed{s}" / "scores" / f for s in seeds for f in ("closed.npz", "standard.npz")]
     missing = [str(p) for p in need if not p.exists()] + figures.missing_files(root / "report" / "figures")
+    unfilled = root / "report" / "unfilled.txt"
+    if unfilled.exists() and unfilled.read_text().strip():
+        missing.append(f"{unfilled} lists doc placeholders with no value (regenerate offline with: python -m df_repro.report --root {root})")
     if missing:
         raise Fail("MISSING OUTPUT FILES (the run is not complete):\n  " + "\n  ".join(missing), 3)
     log(f"PIPELINE COMPLETE: {len(figures.FIGURES)} figures (PNG and PDF), results and report under {root}")

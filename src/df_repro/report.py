@@ -121,8 +121,7 @@ def values(root, summary, ps, leak):
             p0 = pairs[0]
             nm = lambda n, i: n if n else f"site {i}"
             v["ps.pair"] = f"{nm(p0['true_name'], p0['true'])} called {nm(p0['pred_name'], p0['pred'])}"
-            v["ps.pair.share"] = _p(p0["mean_count"] / ps["closed"]["sites"]["errors"]["mean"].__len__() if False else
-                                    p0["mean_count"] / max(c["errors"]["mean"], 1e-9), 0)
+            v["ps.pair.share"] = _p(p0["mean_count"] / max(c["errors"]["mean"], 1e-9), 0)
     if ps and ps.get("drift"):
         for a in ps["drift"]["ages"]:
             sm = ps["drift"]["by_age"][a]["summary"]
