@@ -27,11 +27,13 @@ Done:
 - Cross-dataset test on the Drift90 crawl (57 shared sites), seeds 0, 1 and 2, no retraining.
 - Per-trace scores are saved, so every table and figure rebuilds offline.
 - Per-site error analysis (`persite.py`), offline from the saved scores. The errors are concentrated, and the weak sites are mostly not the same in every seed.
-- `pytest` passes (N tests, no GPU or dataset needed).
+- `pytest` passes (55 tests, no GPU or dataset needed).
 
 The headline result: the threshold method keeps a true positive rate of 92.8% at a false positive rate of 1.04%. That looks good, but precision falls to 47% when unmonitored visits outnumber monitored ones 100 to 1. After 6 weeks of drift, closed-world accuracy falls from 99.5% to 90.6%. On the Drift90 crawl, which is a different crawl years later, it falls to 2.3% (chance is 1%). This mixes real change with differences in crawler and processing, so I call it a cross-crawl test (see `docs/results.md`, section 7).
 
 The per-site result: the worst 5 sites carry 35% of the closed-world errors (16% would be chance), and one pair does most of it. dictionary.com is called thesaurus.com in 22% of all errors. For the threshold method the worst 10 sites receive 72% of the false alarms, and abs-cbn.com alone receives 19%. Under drift, 80 of 100 sites stay above 90% recall at 6 weeks, and the sites that fall first differ from age to age. Details are in `docs/results.md`, section 5.
+
+Two self-contained write-ups, each with its own `figures/` folder, are at the project root: [`results-persite/`](results-persite/README.md) (per-site error analysis) and [`results-drift90/`](results-drift90/README.md) (cross-dataset test on Drift90).
 
 Open:
 
@@ -42,7 +44,7 @@ Open:
 ## Start here tomorrow
 
 1. Read this README, then `docs/results.md` (all numbers in one place).
-2. Run `uv sync` and `PYTHONPATH=src uv run pytest`. Expect N passed.
+2. Run `uv sync` and `PYTHONPATH=src uv run pytest`. Expect 55 passed.
 3. Open `docs/figures/open_world.png` and `docs/report.html` to see what the figures and the report look like.
 4. Read `docs/open-world.md` sections 1 to 4. They explain base rate, threshold and precision.
 5. Pick the next relaxation (see below). Time drift is already done, so the old note "time drift is the recommended next one" is out of date.
@@ -137,7 +139,7 @@ I need [uv](https://docs.astral.sh/uv/) and, for real training, an NVIDIA GPU. I
 ```bash
 uv sync                  # about 3 GB of CUDA wheels
 export PYTHONPATH=src    # or prefix each command with it
-uv run pytest            # N tests, no real data needed
+uv run pytest            # 55 tests, no real data needed
 ```
 
 `matplotlib` is pinned in `pyproject.toml` and `uv.lock`, so `uv sync` installs it. All figures use the Agg backend, so no display is needed.
