@@ -156,6 +156,24 @@ def drift_accuracy(days, labels, series, out_dir, name="drift_accuracy"):
     return save(fig, out_dir, name)
 
 
+def crossdata_accuracy(labels, mean, std, groups, out_dir, name="crossdata_accuracy"):
+    """Accuracy on the same crawl, on a later crawl of the same lab and on another crawl. One bar per label, fractions.
+    groups: 0, 1 or 2 per bar (sets the colour and hatch). std: one value per bar (bars = 1 std over seeds)."""
+    fig, ax = new_figure("Accuracy on another crawl collapses", width=7.4)
+    x = np.arange(len(labels))
+    for xi, m, sd, g in zip(x, mean, std, groups):
+        st = STYLES[g]
+        ax.bar(xi, m, 0.7, yerr=np.nan_to_num(sd), capsize=3, color=st["color"], hatch=st["hatch"], edgecolor="white",
+               linewidth=0.6, error_kw={"elinewidth": 1.0}, zorder=3)
+        ax.text(xi, m + np.nan_to_num(sd) + 0.015, f"{100 * m:.1f}%", ha="center", va="bottom", fontsize=8)
+    ax.set_xticks(x, labels, rotation=30, ha="right")
+    percent_axis(ax, 1.12)
+    ax.set_yticks(np.arange(0, 1.01, 0.2))
+    style_axes(ax, "Test set", "Accuracy (%, mean of 3 seeds, bars = 1 std)")
+    ax.grid(axis="x", visible=False)
+    return save(fig, out_dir, name)
+
+
 # ------------------------------------------------------------------ open-world figure
 def precision_at_ratio(tpr, fpr, ratio):
     """precision = tpr / (tpr + ratio * fpr); nan if no alarm is ever raised (same formula as openworld.py)."""

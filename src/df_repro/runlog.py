@@ -9,6 +9,7 @@ Layout of one run directory (runs/seedN/, all gitignored):
     scores/threshold.npz (+ .json)      per-trace outputs of the closed-world model, per split
     scores/standard.npz  (+ .json)      per-trace outputs of the Standard model, per split
     scores/drift.npz     (+ .json)      both models on every time-drift file
+    scores/crossdata.npz (+ .json)      closed-world model on the Drift90 crawl (superior, inferior)
     regen/                              output of `python -m df_repro.regen` (never overwrites the above)
 
 The .npz keys are `<split>__<field>`. Splits: mon_valid, mon_test, unm_valid, unm_test (drift: <age>__<model>__<field>).
@@ -38,7 +39,7 @@ THRESHOLD_FIELDS = ("conf", "pred", "margin", "lse_gap")
 STANDARD_FIELDS = ("pred", "site_pred", "p_unm", "site_score", "p_max", "logit_gap")
 DTYPES = {"conf": np.float32, "margin": np.float32, "lse_gap": np.float32, "p_unm": np.float32,
           "site_score": np.float32, "p_max": np.float32, "logit_gap": np.float32,
-          "pred": np.int16, "site_pred": np.int16, "y": np.int16, "pool_index": np.int32}
+          "pred": np.int16, "pred_shared": np.int16, "site_pred": np.int16, "y": np.int16, "pool_index": np.int32}
 
 
 @torch.no_grad()

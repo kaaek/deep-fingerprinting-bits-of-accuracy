@@ -18,6 +18,7 @@ import numpy as np
 from . import openworld as ow
 from . import runlog
 from .aggregate import markdown, seed_record as agg_record, summarize
+from .crossdata import build_result as cross_result, seed_record as cross_record
 from .drift import AGES, seed_record as drift_record, summarize_drift
 from .standard import results_from_scores
 
@@ -118,6 +119,12 @@ def regen_run(run_dir, out_dir=None, plot=True, quiet=False, standard_results=No
         base = _read(run / "metrics.json")
         res["drift"] = drift_record(per, res["openworld"]["tau_selected"], base["test_accuracy"] if base else None, tags)
         (out / "drift_seed.json").write_text(json.dumps(res["drift"], indent=2))
+    cd = run / "scores" / "crossdata.npz"
+    if cd.exists() and "openworld" in res:
+        c, res["crossdata_info"] = runlog.load_scores(cd), _read(cd.with_suffix(".json"))
+        base = _read(run / "metrics.json")
+        res["crossdata"] = cross_record(c, res["openworld"]["tau_selected"], base["test_accuracy"] if base else None,
+                                        res["crossdata_info"]["shared"])
     return res, mismatches
 
 
@@ -125,7 +132,7 @@ def regen_all(runs, seeds, out_dir=None, report_out=None, plot=True):
     runs = Path(runs)
     out = Path(out_dir) if out_dir else runs / "regen"
     out.mkdir(parents=True, exist_ok=True)
-    mismatches, recs, per_seed_drift, std_results = [], [], {}, []
+    mismatches, recs, per_seed_drift, std_results, per_seed_cross, cross_info = [], [], {}, [], {}, None
     for s in seeds:       # Standard model lines on the figure are the mean over all seeds, so plot after the loop
         res, mm = regen_run(runs / f"seed{s}", out / f"seed{s}", plot=False)
         if "standard" in res:
@@ -136,6 +143,8 @@ def regen_all(runs, seeds, out_dir=None, report_out=None, plot=True):
             recs.append(agg_record(m, res["openworld"]))
         if "drift" in res:
             per_seed_drift[str(s)] = res["drift"]
+        if "crossdata" in res:
+            per_seed_cross[str(s)], cross_info = res["crossdata"], res["crossdata_info"]
     if plot:
         for s in seeds:
             if (runs / f"seed{s}" / "scores" / "threshold.npz").exists():
@@ -166,6 +175,12 @@ def regen_all(runs, seeds, out_dir=None, report_out=None, plot=True):
         mismatches += [f"persite {m}" for m in persite.verify(res, runs)]
         if stored:
             mismatches += [f"persite {m}" for m in diff(_read(out / "persite.json"), stored)]
+    if per_seed_cross:
+        result = cross_result(cross_info, per_seed_cross)
+        (out / "crossdata.json").write_text(json.dumps(result, indent=2))
+        stored = _read(runs / "crossdata.json")
+        if stored:
+            mismatches += [f"crossdata {m}" for m in diff(result, stored)]
     if report_out:
         from .report import FIG_DIR, render
         fig_dir = Path(report_out).parent / FIG_DIR

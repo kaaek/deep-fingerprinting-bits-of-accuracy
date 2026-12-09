@@ -104,7 +104,8 @@ def ms(st, kind="pct"):
 # ---------------------------------------------------------------- sections
 def load_all(runs: Path, seeds):
     d = {"seeds": [], "check": read(runs / "check" / "results.json"), "old": read(runs / "awf100" / "metrics.json"),
-         "drift": read(runs / "drift.json"), "persite": read(runs / "persite.json"), "std": {}, "recs": []}
+         "drift": read(runs / "drift.json"), "persite": read(runs / "persite.json"),
+         "crossdata": read(runs / "crossdata.json"), "std": {}, "recs": []}
     for s in seeds:
         m, ow = read(runs / f"seed{s}" / "metrics.json"), read(runs / f"seed{s}" / "openworld" / "results.json")
         if m and ow:
@@ -307,6 +308,46 @@ def sec_persite(d, fig_dir):
                      + f"<figure>{img('persite_drift', 'Share of drift errors from the worst 5 sites')}<figcaption>Figure 6. Share of the errors that comes from the worst 5 sites at each age, "
                        f"against the share expected if errors fell on sites at random.</figcaption></figure>")
     return "".join(parts)
+def crossdata_rows(cd, dr):
+    """Rows of the comparison table: (label, group, accuracy stats, right-site-above-tau stats). Group 0 = same crawl,
+    1 = later crawl of the same lab (time drift), 2 = another crawl (Drift90)."""
+    rows = []
+    if dr and "closed" in dr.get("summary", {}):
+        base = [r["baseline_test_accuracy"] for r in dr["per_seed"].values()]
+        rows.append(("AWF test split (same crawl)", 0, {"mean": float(np.mean(base)), "std": float(np.std(base, ddof=1)) if len(base) > 1 else float("nan")}, None))
+        for t, v in dr["summary"]["closed"].items():
+            rows.append((f"AWF drift, {AGE_LABEL.get(t, t)}", 1, v["closed_accuracy"], v["site_recall_at_tau"]))
+    for k, name in (("superior", "Drift90 superior"), ("inferior", "Drift90 inferior")):
+        v = cd["summary"]["sets"][k]
+        rows.append((f"{name}, 100 classes", 2, v["closed_accuracy"], v["site_recall_at_tau"]))
+        rows.append((f"{name}, {cd['n_sites_shared']} shared classes", 2, v["accuracy_shared_logits"], None))
+    return rows
+
+
+def sec_crossdata(d, fig_dir):
+    cd = d["crossdata"]
+    if not cd or "sets" not in cd.get("summary", {}):
+        return "<p>The cross-dataset evaluation has not been run.</p>"
+    sm = cd["summary"]["sets"]
+    rows = crossdata_rows(cd, d["drift"])
+    keep = [r for r in rows if r[0].startswith(("AWF test", "AWF drift, 6", "Drift90"))]
+    figures.crossdata_accuracy([r[0] for r in keep], [r[2]["mean"] for r in keep], [r[2]["std"] for r in keep], [r[1] for r in keep], fig_dir)
+    chart = img("crossdata_accuracy", "Accuracy on the same crawl, on a later crawl and on another crawl")
+    t1 = table("Accuracy of the same models on four kinds of test traces (mean ± std over seeds)",
+               ["test set", "accuracy", "right site above tau"],
+               [[esc(r[0]), ms(r[2]), ms(r[3]) if r[3] else "n/a"] for r in rows])
+    t2 = table("Drift90, shared sites only (mean ± std over seeds)",
+               ["test set", "traces", "100 classes", "57 classes", "predicted a site not in Drift90", "mean max softmax"],
+               [[k, f"{cd['n_traces'][k]:,}", ms(sm[k]["closed_accuracy"]), ms(sm[k]["accuracy_shared_logits"]),
+                 ms(sm[k]["pred_outside_drift90"]), f"{sm[k]['mean_max_softmax']['mean']:.2f}"] for k in sm])
+    return (f"<p>Time drift keeps the same lab and the same tools. Here I change both. I test the same trained models, with no retraining and no fitting, "
+            f"on the NetCLR Drift90 crawl, which was collected years later with Tor Browser 11. Only {cd['n_sites_shared']} of the {cd['n_sites_drift90']} "
+            f"Drift90 sites are among my 100 monitored sites, so I keep those. I report two accuracies: one over all 100 outputs, and one with the "
+            f"logits limited to the {cd['n_sites_shared']} shared classes.</p>"
+            f"<figure>{chart}<figcaption>Figure 7. Accuracy on the same crawl, 6 weeks later, and on the Drift90 crawl. "
+            f"Chance is 1% over 100 classes and about 1.8% over {cd['n_sites_shared']}.</figcaption></figure>" + t1 + t2
+            + "<p>The two crawls differ in more than time: the crawler, the browser version and the way cells are counted. "
+              "I cannot separate these causes, so I call this a cross-crawl test and not a drift test.</p>")
 
 
 def render(runs: Path, seeds=(0, 1, 2), stamp="", fig_dir=None) -> str:
@@ -323,6 +364,7 @@ def render(runs: Path, seeds=(0, 1, 2), stamp="", fig_dir=None) -> str:
         "<h2>Threshold method or Standard model</h2>", sec_standard(d, fig_dir),
         "<h2>How fast does the attack age?</h2>", sec_drift(d, fig_dir),
         "<h2>Which sites carry the errors?</h2>", sec_persite(d, fig_dir),
+        "<h2>Does it work on another crawl?</h2>", sec_crossdata(d, fig_dir),
     ]
     return ("<!doctype html><html lang=\"en\"><head><meta charset=\"utf-8\"><meta name=\"viewport\" content=\"width=device-width,initial-scale=1\">"
             "<title>DF reproduction report</title>"
