@@ -104,7 +104,7 @@ def ms(st, kind="pct"):
 # ---------------------------------------------------------------- sections
 def load_all(runs: Path, seeds):
     d = {"seeds": [], "check": read(runs / "check" / "results.json"), "old": read(runs / "awf100" / "metrics.json"),
-         "drift": read(runs / "drift.json"), "std": {}, "recs": []}
+         "drift": read(runs / "drift.json"), "persite": read(runs / "persite.json"), "std": {}, "recs": []}
     for s in seeds:
         m, ow = read(runs / f"seed{s}" / "metrics.json"), read(runs / f"seed{s}" / "openworld" / "results.json")
         if m and ow:
@@ -220,6 +220,95 @@ def sec_drift(d, fig_dir):
             + table("Accuracy on later traces (mean ± std over seeds)", ["age", "traces", "closed-world accuracy", "right site above threshold", "Standard, right site"], rows))
 
 
+def _site(row):
+    return esc(row["name"] or f"site {row['site']}")
+
+
+def _seeds_text(values):
+    return " / ".join(f"{v:g}" for v in values)
+
+
+def sec_persite(d, fig_dir):
+    ps = d.get("persite")
+    if not ps:
+        return "<p>The per-site analysis has not been run.</p>"
+    c, o, sm = ps["closed"], ps["open"], ps["closed"]["summary"]
+    so = o["summary"]
+    m = lambda st, f=pct: f(st["mean"])
+    pairs = c["pairs"]
+    top = pairs[0]
+    ovl = [p["overlap"] for p in c["stability"]["pairs"]]
+    same = [esc(r["name"] or f"site {r['site']}") for r in c["worst"] if r["site"] in c["stability"]["in_all_seeds"]]
+    parts = [
+        f"<p>Closed-world accuracy is {m(sm['accuracy'])}, but the errors are not spread evenly. Each seed makes about {sm['errors']['mean']:.0f} errors on "
+        f"{c['per_seed'][str(ps['seeds'][0])]['n_test']:,} test traces. The worst 5 sites carry {m(sm['top5_share'], lambda v: pct(v, 0))} of them, and the worst 10 carry "
+        f"{m(sm['top10_share'], lambda v: pct(v, 0))}. If errors fell on sites at random, I would still expect {m(sm['even_top5'], lambda v: pct(v, 0))} and "
+        f"{m(sm['even_top10'], lambda v: pct(v, 0))}, so the concentration is real but smaller than the raw shares suggest. Only {sm['sites_with_errors']['mean']:.0f} "
+        f"of the {ps['n_sites']} sites have any error in a given seed.</p>"]
+    figures.persite_error_share(c["curve"]["k"], [("Closed-world errors", c["curve"]["share"]),
+                                                  ("False alarms (threshold)", o["curve_false_alarms"]["share"]),
+                                                  ("Misses (threshold)", o["curve_missed"]["share"])], fig_dir, ps["n_sites"])
+    parts.append(f"<figure>{img('persite_error_share', 'Share of all errors from the worst k sites')}<figcaption>Figure 5. Share of all errors that comes from the worst k sites, mean of seeds. "
+                 f"A decoder without weak sites would follow the dashed line. False alarms and misses are for the threshold method.</figcaption></figure>")
+    parts.append(table("Closed world: the 10 sites with the most errors (mean over seeds; recall ± std)",
+                       ["site", "recall", "precision", "F1", "errors per seed"],
+                       [[_site(r), f"{pct(r['recall'])} ± {100 * r['recall_std']:.2f} pts", pct(r["precision"]), pct(r["f1"]), f"{r['errors']:.1f}"] for r in c["worst"]]))
+    n_err = sm["errors"]["mean"]
+    parts.append(f"<p>One pair of sites stands out. {esc(top['true_name'] or top['true'])} is called "
+                 f"{esc(top['pred_name'] or top['pred'])} {top['mean_count']:.0f} times per seed, which is {pct(top['mean_count'] / n_err, 0)} of all errors. "
+                 + (f"The reverse mistake is much rarer ({pairs[1]['mean_count']:.0f} per seed). " if len(pairs) > 1 and pairs[1]["true"] == top["pred"] and pairs[1]["pred"] == top["true"] else "")
+                 + f"No other pair averages more than {max([p['mean_count'] for p in pairs[2:]] or [0]):.0f} trace per seed.</p>")
+    parts.append(table("Closed world: the most confused pairs (traces per seed, seeds 0 / 1 / 2)", ["true site", "called", "per seed", "mean"],
+                       [[esc(p["true_name"] or p["true"]), esc(p["pred_name"] or p["pred"]), _seeds_text(p["counts"]), f"{p['mean_count']:.1f}"] for p in pairs[:6]]))
+    parts.append(f"<p>The weak sites are only partly the same from seed to seed. Two seeds share {min(ovl)} to {max(ovl)} of their worst 10 sites, against about "
+                 f"{c['stability']['chance_overlap']:.0f} by chance. The sites in the worst 10 of every seed are {', '.join(same) if same else 'none'}. "
+                 f"The rest of the list changes with the seed, and each site has only about 250 test traces, so I would not read much into it.</p>")
+    # open world
+    parts.append(f"<p><strong>Open world.</strong> At the selected threshold the decoder misses {so['missed']['mean']:,.0f} monitored traces and raises "
+                 f"{so['false_alarms']['mean']:,.0f} false alarms per seed. The worst 10 sites cause {m(so['miss_top10_share'], lambda v: pct(v, 0))} of the misses "
+                 f"(chance: {m(so['miss_even_top10'], lambda v: pct(v, 0))}) and {m(so['fa_top10_share'], lambda v: pct(v, 0))} of the false alarms "
+                 f"(chance: {m(so['fa_even_top10'], lambda v: pct(v, 0))}). So false alarms are far more concentrated than closed-world errors. "
+                 f"Precision here is per site, at {o['ratio']} unmonitored visits per monitored visit.</p>")
+    parts.append(table("Threshold method: the 10 sites that receive the most false alarms (mean over seeds)",
+                       ["site", "false alarms per seed", "recall at tau", f"precision at {o['ratio']}:1"],
+                       [[_site(r), f"{r['false_alarms']:.0f}", pct(r["recall"]), pct(r["precision"])] for r in o["worst_false_alarms"]]))
+    parts.append(table("Threshold method: the 10 sites that are missed most often (mean over seeds)",
+                       ["site", "missed per seed", "miss rate", f"precision at {o['ratio']}:1"],
+                       [[_site(r), f"{r['missed']:.0f}", pct(r["miss_rate"]), pct(r["precision"])] for r in o["worst_missed"]]))
+    sf, sm_ = o["stability_false_alarms"], o["stability_missed"]
+    parts.append(f"<p>False alarms are stable across seeds: the worst-10 lists share {min(p['overlap'] for p in sf['pairs'])} to {max(p['overlap'] for p in sf['pairs'])} sites, "
+                 f"and the rank correlation of the per-site counts is {min(p['spearman'] for p in sf['pairs']):.2f} to {max(p['spearman'] for p in sf['pairs']):.2f}. "
+                 f"Misses are less stable ({min(p['overlap'] for p in sm_['pairs'])} to {max(p['overlap'] for p in sm_['pairs'])} shared sites). "
+                 f"A site with a high false-alarm count and a low precision is the one an analyst would stop trusting first.</p>")
+    dr = ps.get("drift")
+    if dr:
+        rows = []
+        for a in dr["ages"]:
+            b = dr["by_age"][a]
+            s_ = b["summary"]
+            worst = ", ".join(f"{esc(r['name'] or 'site ' + str(r['site']))} ({pct(r['recall'], 0)})" for r in b["worst"][:3])
+            rows.append([AGE_LABEL.get(a, a), pct(s_["accuracy"]["mean"]), f"{s_['errors']['mean']:.0f}",
+                         "n/a (no errors)" if s_["top5_share"]["mean"] is None else f"{pct(s_['top5_share']['mean'], 0)} ({pct(s_['even_top5']['mean'], 0)})", f"{s_['sites_below_weak']['mean']:.1f}", worst])
+        shown = [a for a in dr["ages"] if dr["by_age"][a]["summary"]["top5_share"]["mean"] is not None]
+        figures.persite_drift([AGE_LABEL.get(a, a) for a in shown], [dr["by_age"][a]["summary"]["top5_share"]["mean"] for a in shown],
+                              [dr["by_age"][a]["summary"]["even_top5"]["mean"] for a in shown], fig_dir)
+        fv = dr["first_vs_last"]
+        first = dr["first_below_weak"]
+        parts.append(f"<p><strong>Time drift.</strong> Drift is also uneven. After {AGE_LABEL.get(dr['ages'][-1], dr['ages'][-1])}, "
+                     f"{len(first['never'])} of {ps['n_sites']} sites never fall below {pct(dr['weak'], 0)} recall in the mean of the seeds. "
+                     f"Which sites fall first changes with age: the sites that lose the most at {AGE_LABEL.get(fv['from'], fv['from'])} and at "
+                     f"{AGE_LABEL.get(fv['to'], fv['to'])} share {fv['overlap_worst10']} of their worst 10 (chance: {fv['chance_overlap']:.0f}). "
+                     f"Sites first fall below {pct(dr['weak'], 0)} recall as follows: "
+                     + ", ".join(f"{len(first['sites_by_age'][a])} at {AGE_LABEL.get(a, a)}" for a in dr["ages"]) + ". "
+                     f"Within one age two seeds share at least {min(p['overlap'] for a in dr['ages'] for p in dr['by_age'][a]['stability']['pairs'])} of their worst 10 sites, "
+                     f"so the seed does not decide which sites are weak. Each site has only about 95 traces per age, so single recalls are rough.</p>"
+                     + table("Closed-world model on later traces: where the errors are (mean over seeds; the share in brackets is the chance level)",
+                             ["age", "accuracy", "errors per seed", "worst-5 share", f"sites below {pct(dr['weak'], 0)}", "three largest drops (recall)"], rows)
+                     + f"<figure>{img('persite_drift', 'Share of drift errors from the worst 5 sites')}<figcaption>Figure 6. Share of the errors that comes from the worst 5 sites at each age, "
+                       f"against the share expected if errors fell on sites at random.</figcaption></figure>")
+    return "".join(parts)
+
+
 def render(runs: Path, seeds=(0, 1, 2), stamp="", fig_dir=None) -> str:
     """The page as a string. The figures are written to fig_dir (default: <runs>/figures) as PNG and PDF."""
     fig_dir = Path(fig_dir) if fig_dir else Path(runs) / FIG_DIR
@@ -233,6 +322,7 @@ def render(runs: Path, seeds=(0, 1, 2), stamp="", fig_dir=None) -> str:
         "<h2>Three seeds on the whole unmonitored pool</h2>", sec_multiseed(d, fig_dir),
         "<h2>Threshold method or Standard model</h2>", sec_standard(d, fig_dir),
         "<h2>How fast does the attack age?</h2>", sec_drift(d, fig_dir),
+        "<h2>Which sites carry the errors?</h2>", sec_persite(d, fig_dir),
     ]
     return ("<!doctype html><html lang=\"en\"><head><meta charset=\"utf-8\"><meta name=\"viewport\" content=\"width=device-width,initial-scale=1\">"
             "<title>DF reproduction report</title>"

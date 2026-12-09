@@ -152,4 +152,5 @@ The ideas I listed in the first version of this note are now mostly done or plan
 
 - Open world with realistic base rates: done. See `open-world.md`.
 - Time-based split: done. See `open-world.md`, section 7.
-- Fewer training traces, imbalanced test sets, shorter inputs, cross-dataset test, per-site error analysis: not started. `README.md` ranks them under "What to do next".
+- Per-site error analysis: done. See `results.md`, section 5.
+- Fewer training traces, imbalanced test sets, shorter inputs, cross-dataset test: not started. `README.md` ranks them under "What to do next".

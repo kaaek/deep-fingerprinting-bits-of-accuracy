@@ -8,10 +8,12 @@ DF is a website fingerprinting attack (Sirinam, Imani, Juarez, Wright, CCS 2018)
 
 DF reports 98.3% accuracy. It gets that number in a friendly setting: every test visit is to a site the attacker trained on, and the test traffic comes from the same crawl as the training traffic. I ask how the number changes when I remove each of these favours, one at a time.
 
-I call each removal a **relaxation**: I drop one assumption of the original evaluation and measure again. I have done two so far.
+I call each removal a **relaxation**: I drop one assumption of the original evaluation and measure again. I have done two so far. I also looked at which sites carry the errors.
 
 1. **Open world.** The user also visits sites the attacker never saw, and those visits are far more common than the monitored ones.
 2. **Time drift.** I test on traces collected 10 days to 6 weeks after the training crawl.
+
+The per-site error analysis is not a third relaxation. It reads the saved scores of the first two and asks which sites cause the errors.
 
 ## Status
 
@@ -22,20 +24,23 @@ Done:
 - DF's "Standard" model (an extra output class for unmonitored traffic), seeds 0, 1 and 2.
 - Time drift for the same 3 seeds, with both methods.
 - Per-trace scores are saved, so every table and figure rebuilds offline.
-- `pytest` passes (33 tests, no GPU or dataset needed).
+- Per-site error analysis (`persite.py`), offline from the saved scores. The errors are concentrated, and the weak sites are mostly not the same in every seed.
+- `pytest` passes (49 tests, no GPU or dataset needed).
 
 The headline result: the threshold method keeps a true positive rate of 92.8% at a false positive rate of 1.04%. That looks good, but precision falls to 47% when unmonitored visits outnumber monitored ones 100 to 1. After 6 weeks of drift, closed-world accuracy falls from 99.5% to 90.6%.
 
+The per-site result: the worst 5 sites carry 35% of the closed-world errors (16% would be chance), and one pair does most of it. dictionary.com is called thesaurus.com in 22% of all errors. For the threshold method the worst 10 sites receive 72% of the false alarms, and abs-cbn.com alone receives 19%. Under drift, 80 of 100 sites stay above 90% recall at 6 weeks, and the sites that fall first differ from age to age. Details are in `docs/results.md`, section 5.
+
 Open:
 
-- The next relaxation is not chosen. Candidates are fewer training traces, imbalanced classes, shorter inputs, a cross-dataset test and a per-site error analysis. See [what to do next](#what-to-do-next).
+- The next relaxation is not chosen. Candidates are fewer training traces, imbalanced classes, shorter inputs and a cross-dataset test. See [what to do next](#what-to-do-next).
 - Only 3 seeds, so the standard deviations are rough.
 - `docs/c4.html` is out of date (it describes commit `f50268a`, before seeds, Standard model and drift).
 
 ## Start here tomorrow
 
 1. Read this README, then `docs/results.md` (all numbers in one place).
-2. Run `uv sync` and `PYTHONPATH=src uv run pytest`. Expect 33 passed.
+2. Run `uv sync` and `PYTHONPATH=src uv run pytest`. Expect 49 passed.
 3. Open `docs/figures/open_world.png` and `docs/report.html` to see what the figures and the report look like.
 4. Read `docs/open-world.md` sections 1 to 4. They explain base rate, threshold and precision.
 5. Pick the next relaxation (see below). Time drift is already done, so the old note "time drift is the recommended next one" is out of date.
@@ -64,6 +69,9 @@ flowchart LR
     R2 --> RP
     R3 --> RP
     G --> RP
+    O --> PS["persite.py<br/>per-site errors"]
+    D --> PS
+    PS --> RP
 ```
 
 The two data files I use for the open world are the monitored crawl and the unmonitored pool. The time-drift files are small test sets from later crawls.
@@ -88,6 +96,7 @@ flowchart TB
         regen["regen.py<br/>rebuild from scores"]
         backfill["backfill.py<br/>score old runs"]
         report["report.py<br/>HTML report"]
+        persite["persite.py<br/>per-site errors, offline"]
         synth["synthetic.py<br/>fake traces for tests"]
     end
     train --> data
@@ -102,6 +111,10 @@ flowchart TB
     regen --> runlog
     regen --> agg
     regen --> report
+    regen --> persite
+    persite --> runlog
+    persite --> ow
+    persite --> drift
     backfill --> runlog
 ```
 
@@ -114,7 +127,7 @@ I need [uv](https://docs.astral.sh/uv/) and, for real training, an NVIDIA GPU. I
 ```bash
 uv sync                  # about 3 GB of CUDA wheels
 export PYTHONPATH=src    # or prefix each command with it
-uv run pytest            # 33 tests, no real data needed
+uv run pytest            # 49 tests, no real data needed
 ```
 
 `matplotlib` is pinned in `pyproject.toml` and `uv.lock`, so `uv sync` installs it. All figures use the Agg backend, so no display is needed.
@@ -155,6 +168,7 @@ for s in 0 1 2; do
 done
 uv run python -m df_repro.drift       # needs the tor_time_test files in data/awf
 uv run python -m df_repro.aggregate --seeds 0 1 2    # writes runs/multiseed.json
+uv run python -m df_repro.persite --runs runs --out runs/persite.json --npz data/awf/tor_100w_2500tr.npz   # offline
 uv run python -m df_repro.report --runs runs --out docs/report.html
 ```
 
@@ -178,6 +192,7 @@ uv run python -m df_repro.train --npz data/synthetic.npz --limit 2000 --epochs 1
 | `runs/seedN/scores/*.npz` | per-trace scores (big partition only) |
 | `runs/multiseed.json` | mean and std over seeds 0 to 2 |
 | `runs/drift.json` | time-drift results |
+| `runs/persite.json` | per-site errors: closed world, threshold method, drift |
 | `runs/check/` | seed 0 reproduction check on a 100k pool sample |
 | `docs/figures/*.png`, `*.pdf` | every figure of the report, one file per figure (PNG to view, PDF for vector use) |
 | `docs/report.html` | the generated report |
@@ -206,9 +221,6 @@ Pick one relaxation and follow the pattern of the others. Each one adds a module
 | Imbalanced classes | test on skewed site frequencies | evaluation only |
 | Shorter inputs | cut traces at 500 to 2,000 cells | one run per length |
 | Cross-dataset | train here, test on another Tor crawl | needs a new dataset |
-| Per-site error analysis | find which sites get confused | no GPU, uses saved scores |
-
-The per-site analysis is the cheapest, because the saved scores already hold every prediction.
 
 No GPU run is outstanding. The seed 0 reproduction check, the seeds 0 to 2, the Standard model and the drift run are all finished.
 

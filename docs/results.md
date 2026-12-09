@@ -1,6 +1,6 @@
 # Results
 
-Every number here comes from a file under `runs/`. I checked each one against `metrics.json`, `openworld/results.json`, `standard/results.json`, `multiseed.json` and `drift.json`. Method and jargon are in `open-world.md`.
+Every number here comes from a file under `runs/`. I checked each one against `metrics.json`, `openworld/results.json`, `standard/results.json`, `multiseed.json`, `drift.json` and `persite.json`. Method and jargon are in `open-world.md`.
 
 Seeds 0, 1 and 2 were each trained from scratch. "Mean ± std" uses the sample standard deviation over the three seeds.
 
@@ -116,7 +116,126 @@ Mean ± std over seeds 0 to 2:
 
 Closed-world accuracy falls from 99.5% (same-crawl test) to about 91% after 6 weeks. The threshold method loses much more: after 6 weeks only 65% of traces get the right site above tau. The Standard model degrades a little less, but it calls 11% of monitored traces "unmonitored" by 4 and 6 weeks.
 
-## 5. Overlap check
+## 5. Per-site errors
+
+Question: is the decoder about equally accurate on all 100 monitored sites, or do a few sites carry most of the errors? I answer it offline from the saved scores (`persite.py`, output `runs/persite.json`). No model and no GPU are used. The code compares the closed-world accuracy, tau, misses, false alarms and right-site count with `metrics.json` and `openworld/results.json`, and the accuracy at each age with `drift.json`. All of them match.
+
+Two words need a definition. The "worst k sites" are the k sites with the most errors in that seed. The "chance" value is the share I would get if the same number of errors fell on sites at random (a Monte Carlo draw with a fixed seed). Errors are rare, so even random errors pile up a little on a few sites. The chance value is the fair comparison.
+
+Figures: `docs/figures/persite_error_share.png` (share of errors from the worst k sites) and `docs/figures/persite_drift.png` (worst-5 share at each age). Each also has a PDF.
+
+### 5.1 Closed world
+
+Test split of each seed, no threshold. Errors are counted by true site.
+
+| | Seed 0 | Seed 1 | Seed 2 | Mean ± std |
+|---|---|---|---|---|
+| Accuracy | 99.61% | 99.43% | 99.52% | 99.52% ± 0.09 pts |
+| Errors (of 25,000) | 98 | 143 | 119 | 120 ± 22.5 |
+| Sites with at least one error | 51 | 61 | 60 | 57.3 ± 5.5 |
+| Share of errors from the worst 5 sites | 33.7% | 36.4% | 36.1% | 35.4% ± 1.5 pts |
+| Chance level for the worst 5 | 17.4% | 15.0% | 16.0% | 16.1% ± 1.2 pts |
+| Share of errors from the worst 10 sites | 46.9% | 46.9% | 47.9% | 47.2% ± 0.6 pts |
+| Chance level for the worst 10 | 30.1% | 26.2% | 28.4% | 28.3% ± 2.0 pts |
+
+The errors are concentrated, but less than the raw shares suggest. The worst 5 sites carry 35% of the errors against 16% by chance. The decoder is not even, yet 96 of the 100 sites have a mean recall of at least 99%. The median site recall is 99.6%.
+
+The weak sites are few. These are the 10 sites with the most errors (mean over seeds, recall ± std over seeds):
+
+| Site | Recall | Precision | F1 | Errors per seed |
+|---|---|---|---|---|
+| dictionary.com | 89.60% ± 2.88 pts | 97.54% | 93.38% | 26.0 |
+| thesaurus.com | 97.87% ± 0.83 pts | 90.33% | 93.93% | 5.3 |
+| ebay.com | 98.80% ± 0.40 pts | 99.33% | 99.06% | 3.0 |
+| hclips.com | 98.93% ± 0.83 pts | 99.73% | 99.33% | 2.7 |
+| amazonaws.com | 99.07% ± 0.61 pts | 100.00% | 99.53% | 2.3 |
+| businessinsider.com | 99.20% ± 0.80 pts | 99.07% | 99.13% | 2.0 |
+| deviantart.com | 99.20% ± 0.40 pts | 99.47% | 99.33% | 2.0 |
+| kompas.com | 99.20% ± 1.06 pts | 99.47% | 99.33% | 2.0 |
+| adobe.com | 99.33% ± 0.46 pts | 99.87% | 99.60% | 1.7 |
+| breitbart.com | 99.33% ± 0.61 pts | 99.20% | 99.27% | 1.7 |
+
+One pair stands out. The decoder calls dictionary.com "thesaurus.com" 18, 32 and 28 times in seeds 0, 1 and 2 (mean 26). That is 22% of all errors. The reverse mistake is rarer: 4, 6 and 3 times. No other pair averages more than 1 trace per seed. The 10 most confused pairs together hold 31% of the errors.
+
+Do the weak sites repeat across seeds? Only the top two do. Two seeds share 5, 2 and 2 sites of their worst 10 (pairs 0-1, 0-2, 1-2), against 1 by chance. The sites in the worst 10 of all three seeds are dictionary.com and thesaurus.com. The Spearman correlation of the per-site error counts between two seeds is 0.15, 0.02 and 0.16. So I trust the dictionary and thesaurus finding and I do not trust the order of the rest. Each site has about 250 test traces, so one error moves its recall by 0.4 points.
+
+### 5.2 Open world, threshold method
+
+Same threshold as in section 2, chosen per seed on the validation split (tau 0.9999975, 0.9999946, 0.9999957). The counts agree with section 2: 1,877, 1,821 and 1,691 misses (TPR 92.49%, 92.72%, 93.24%), and 3,183, 3,371 and 3,448 false alarms. A miss is a monitored trace with confidence below tau. A false alarm is an unmonitored trace with confidence at least tau, counted for the site the decoder names. At this tau no accepted monitored trace has the wrong site, so every error is a miss or a false alarm.
+
+| | Mean ± std over seeds | Chance level |
+|---|---|---|
+| Misses from the worst 5 sites | 29.1% ± 4.1 pts | 7.5% |
+| Misses from the worst 10 sites | 38.6% ± 3.8 pts | 14.3% |
+| False alarms from the worst 5 sites | 54.7% ± 3.4 pts | 6.8% |
+| False alarms from the worst 10 sites | 72.2% ± 1.9 pts | 13.1% |
+| Sites that receive at least one false alarm | 89.0 ± 3.6 | |
+
+False alarms are much more concentrated than closed-world errors. The unmonitored traffic is not spread evenly over the 100 site labels. A few labels attract most of it.
+
+The 10 sites that receive the most false alarms (mean per seed). Precision is per site at 100 unmonitored visits per monitored visit, as `tpr_site / (tpr_site + 100 * 100 * fpr_site)`. Here `tpr_site` is the share of that site's test traces accepted with the right site, and `fpr_site` is the false alarms for that site divided by the unmonitored test traces. The first 100 is the number of sites and the second is the ratio:
+
+| Site | False alarms | Recall at tau | Precision at 100:1 |
+|---|---|---|---|
+| abs-cbn.com | 640 | 84.67% | 5.30% |
+| spotscenered.info | 316 | 41.87% | 8.53% |
+| steampowered.com | 242 | 95.47% | 12.19% |
+| 9gag.com | 237 | 93.20% | 11.76% |
+| google.com | 191 | 92.53% | 13.52% |
+| onedio.com | 149 | 96.00% | 20.87% |
+| livejournal.com | 138 | 92.00% | 25.74% |
+| gamepedia.com | 121 | 97.20% | 22.37% |
+| ouo.io | 106 | 94.80% | 42.72% |
+| adf.ly | 104 | 95.87% | 28.99% |
+
+One site, abs-cbn.com, takes 19% of all false alarms (640 of 3,334). The top two sites take 29%. An alarm for abs-cbn.com is wrong about 19 times in 20 at the 100:1 ratio, and an alarm for spotscenered.info about 11 times in 12. The overall precision at 100:1 is 47%.
+
+The 10 sites that are missed most often (mean per seed):
+
+| Site | Missed | Miss rate |
+|---|---|---|
+| dictionary.com | 204 | 81.60% |
+| spotscenered.info | 145 | 58.13% |
+| thesaurus.com | 73 | 29.20% |
+| kompas.com | 45 | 18.00% |
+| abs-cbn.com | 38 | 15.33% |
+| ltn.com.tw | 36 | 14.27% |
+| ntd.tv | 35 | 13.87% |
+| ebay.com | 34 | 13.60% |
+| liputan6.com | 32 | 12.93% |
+| t.co | 32 | 12.93% |
+
+The dictionary.com and thesaurus.com pair shows up again. The decoder is torn between the two labels, so the confidence for dictionary.com is low and the threshold rejects 82% of its traces. Two sites, spotscenered.info and abs-cbn.com, are weak in both ways: they are missed often and they attract many false alarms.
+
+Stability across seeds is better than in the closed world. For false alarms, two seeds share 6, 6 and 7 of their worst 10 sites (Spearman 0.76, 0.68, 0.76). The sites in all three worst-10 lists are 9gag.com, abs-cbn.com, gamepedia.com, google.com and steampowered.com (site indices 0, 1, 33, 38 and 81). For misses, two seeds share 7, 6 and 6 sites (Spearman 0.50, 0.50, 0.50). The sites in all three lists are dictionary.com, ltn.com.tw, ntd.tv, spotscenered.info and thesaurus.com.
+
+### 5.3 Time drift
+
+I use the closed-world model of each seed on the four later files (3 days is excluded, see section 4). A site falls when its recall at an age is below 90%. The baseline is the recall of that site on the ordinary test split. Each site has about 95 traces per age, so a single recall is rough.
+
+| Age | Accuracy | Errors per seed | Worst 5 share (chance) | Sites below 90% recall |
+|---|---|---|---|---|
+| 10 days | 98.77% ± 0.16 | 116 | 60.1% (16.6%) | 2.0 |
+| 2 weeks | 94.54% ± 0.47 | 519 | 70.9% (10.2%) | 8.0 |
+| 4 weeks | 91.78% ± 0.25 | 782 | 51.5% (9.2%) | 13.7 |
+| 6 weeks | 90.59% ± 0.39 | 877 | 51.5% (9.1%) | 15.3 |
+
+The accuracies are the same as in section 4. The drift is very uneven. At 10 days the worst 5 sites hold 60% of the errors. At 6 weeks they still hold 51%, while chance would give 9%.
+
+The sites with the largest drop in recall at each age (mean recall at that age, baseline about 99.5%):
+
+| Age | Largest drops |
+|---|---|
+| 10 days | ntd.tv 76%, nih.gov 78%, apple.com 93% |
+| 2 weeks | 9gag.com 1%, naver.com 5%, ntd.tv 20%, breitbart.com 51%, doubleclick.net 54% |
+| 4 weeks | 9gag.com 2%, netflix.com 20%, ntd.tv 20%, naver.com 27%, breitbart.com 28% |
+| 6 weeks | ntd.tv 0%, battle.net 5%, 9gag.com 6%, naver.com 15%, adobe.com 23% |
+
+Using the mean recall over the three seeds, 20 sites fall below 90% at some age and 80 never do. The sites first fall below 90% at these ages: 2 at 10 days, 7 at 2 weeks, 7 at 4 weeks and 4 at 6 weeks. The first sites to fall are nih.gov and ntd.tv (10 days). Then 9gag.com, naver.com and five other sites fall at 2 weeks.
+
+The weak sites are not the same at every age. The worst 10 at 10 days and the worst 10 at 6 weeks share 2 sites (chance 1), and the Spearman correlation of the drops is 0.25. Within one age the seeds agree well: two seeds share 8 to 10 of their worst 10 sites. So the seed does not decide which sites fall. I expect the sites that fall to be the ones whose pages changed, but I did not test that.
+
+## 6. Overlap check
 
 92 of the 100 monitored sites also appear in the unmonitored pool, as 92 of 399,989 pool traces. The effect was measured on the old 100,000-trace run (seed 0, 80,000 unmonitored test traces, tau 0.9999992847). The full-pool seeds do not use `--exclude-overlap`.
 
@@ -127,7 +246,7 @@ Closed-world accuracy falls from 99.5% (same-crawl test) to about 91% after 6 we
 
 The difference is smaller than the seed-to-seed spread. I ignore it.
 
-## 6. How to reproduce
+## 7. How to reproduce
 
 Commands are in `README.md`. In short:
 

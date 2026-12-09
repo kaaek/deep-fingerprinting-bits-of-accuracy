@@ -216,3 +216,33 @@ def open_world(conf_mon, conf_unm, rows, out_dir, name="open_world", ratios=RATI
     legend_below(a2, ncol=3, title="Unmonitored : monitored visits")
     fig.tight_layout()
     return save(fig, out_dir, name)
+
+
+# ------------------------------------------------------------------ per-site figures
+def persite_error_share(ks, series, out_dir, n_sites=100, name="persite_error_share"):
+    """Share of all errors that comes from the worst k sites. series: [(label, [share per k])]. The dashed
+    black line is a decoder with no weak sites (k / n_sites)."""
+    fig, ax = new_figure("Errors are concentrated on a few sites", width=7.0, height=4.6)
+    for st, (label, vals) in zip(STYLES, series):
+        ax.plot(ks, vals, color=st["color"], ls=st["ls"], marker=st["marker"], label=label, zorder=3)
+    ax.plot(ks, [k / n_sites for k in ks], color=OI["black"], ls=(0, (2, 2)), lw=1.2, label="Even spread (k / %d)" % n_sites, zorder=2)
+    ax.set_xscale("log")
+    ax.set_xticks(ks, [str(k) for k in ks])
+    ax.minorticks_off()
+    percent_axis(ax, 1.02)
+    style_axes(ax, "Number of worst sites, k (log scale)", "Share of all errors (%)")
+    legend_below(ax, ncol=2)
+    return save(fig, out_dir, name)
+
+
+def persite_drift(labels, observed, chance, out_dir, name="persite_drift"):
+    """Share of the errors from the worst 5 sites at each age (bars) against the share expected by chance (hatched)."""
+    fig, ax = new_figure("Drift errors sit on a few sites at every age", width=7.0, height=4.4)
+    x = np.arange(len(labels))
+    ax.bar(x - 0.2, observed, 0.38, color=STYLES[0]["color"], label="Worst 5 sites", zorder=3)
+    ax.bar(x + 0.2, chance, 0.38, color="white", edgecolor=OI["black"], hatch=STYLES[1]["hatch"], label="Chance level", zorder=3)
+    ax.set_xticks(x, labels)
+    percent_axis(ax, 1.0)
+    style_axes(ax, "Age of the test traces", "Share of all errors (%)")
+    legend_below(ax, ncol=2)
+    return save(fig, out_dir, name)

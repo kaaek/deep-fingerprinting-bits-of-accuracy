@@ -1,7 +1,7 @@
 """Offline regeneration: rebuild results, tables, figures and report from the saved per-trace scores only.
 
     python -m df_repro.regen --run-dir runs/seed0              # one seed -> runs/seed0/regen/
-    python -m df_repro.regen --runs runs --seeds 0 1 2         # every seed, drift.json, multiseed.json, report.html
+    python -m df_repro.regen --runs runs --seeds 0 1 2         # every seed, drift.json, multiseed.json, persite.json, report.html
     python -m df_repro.regen --runs runs --report docs/report.html   # + docs/figures/*.png and *.pdf
 
 No model, no weights, no GPU and no dataset are read: only runs/seedN/scores/*.npz (+ manifests) and the training
@@ -158,6 +158,14 @@ def regen_all(runs, seeds, out_dir=None, report_out=None, plot=True):
         stored = _read(runs / "drift.json")
         if stored:
             mismatches += [f"drift {m}" for m in diff(result, {k: stored[k] for k in ("per_seed", "summary")})]
+    if all((runs / f"seed{s}" / "scores" / "threshold.npz").exists() for s in seeds):
+        from . import persite
+        stored = _read(runs / "persite.json")
+        res = persite.analyze(runs, seeds, names=stored.get("names") if stored else None)
+        persite.write(res, out / "persite.json")
+        mismatches += [f"persite {m}" for m in persite.verify(res, runs)]
+        if stored:
+            mismatches += [f"persite {m}" for m in diff(_read(out / "persite.json"), stored)]
     if report_out:
         from .report import FIG_DIR, render
         fig_dir = Path(report_out).parent / FIG_DIR
