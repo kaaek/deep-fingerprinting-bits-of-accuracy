@@ -74,6 +74,20 @@ The files `docs/open-world.md`, `docs/results.md`, `docs/leakage.md` and `docs/f
 - `docs/leakage.md`: definitions and results of the leakage metrics, closed world and open world.
 - `docs/full-report.md`: the consolidated report. `docs/full-report.html` is the same template as a page with the placeholders unfilled (`python -m df_repro.report --template-html`). The filled page is `runs/v2/report/full-report.html`.
 - `docs/df-notes.md`: the DF paper and model, stage by stage.
+- `docs/defenses.md`: the two defenses (WTF-PAD approximation, Walkie-Talkie), the attackers, the results and the costs. It is filled by the defended run, into `runs/v2/defended/report/`.
+
+## Defenses (extra, run only when asked)
+
+I added two defenses so that DF can be trained and tested on defended traces: Walkie-Talkie (my burst-level simulator, after Wang and Goldberg 2017) and **an approximation of WTF-PAD**. The DF authors' published WTF-PAD dataset is no longer online (their Google Drive link answers "not found"), so I could not use it. My WTF-PAD works on the direction sequence with the cell index as time. It is not the real defense, and the docs and figures say so. See `docs/defenses.md`.
+
+The defended run is an add-on with its own entry point. The undefended pipeline, its stages and its completion check do not change. It reads a finished undefended root (`runs/v2` here) and writes under `runs/v2/defended/`:
+
+```bash
+uv run python -m df_repro.defended --root runs/v2                # closed world, both defenses, seeds 0 1 2, resumable
+uv run python -m df_repro.defended --root runs/v2 --open-world   # also the Standard model (open world)
+```
+
+Two attackers are measured for each defense: DF trained on defended traces (adaptive), and the undefended model of the same seed applied to defended test traces (naive, never retrained). The defended traces are rebuilt from the seed in every stage and not stored.
 
 ## Module map
 
@@ -99,6 +113,8 @@ flowchart LR
 ```
 
 An arrow means "calls". `synthetic.py` makes fake traces for the tests.
+
+The defended run adds `defended.py` (the entry point and its stage list), `defstage.py` (one stage per process), `defenses.py` (the two defenses behind one interface), `walkietalkie.py`, `wtfpad_approx.py`, `defresults.py` (numbers, offline), `defense_figures.py` (4 figures) and `defreport.py` (results, figures, `docs/defenses.md`). They call the same engines as the undefended study (`leakage.py`, `leakstudy.py`, `openworld.py`, `figures.py`).
 
 ## Setup
 

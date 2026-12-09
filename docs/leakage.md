@@ -79,3 +79,7 @@ I do not compare these numbers with the 100-site closed-world ones. The answer s
 - Every value is a lower bound from a finite test set and one guesser. A better guesser could recover more.
 - Maximal leakage is biased upward on small test sets. The null value shows by how much.
 - The mutual-information bounds in the open world depend on the prior that I set.
+
+## 6. Defended traces
+
+I also measure the same quantities when the traces are defended by Walkie-Talkie or by my approximation of WTF-PAD. The metrics, the bootstrap and the null value are the same code as above. The extra section of `docs/defenses.md` gives the mechanisms, the two attackers (adaptive and naive), the bound chain per defense and the leakage in bits against the bandwidth overhead. It is filled by the defended run and not by this report.
