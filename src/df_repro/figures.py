@@ -8,10 +8,16 @@ under the same folder and name. `FIGURES` lists the 14 names in report order; `e
     figures.make_all(summary, persite, leakage, "runs/v2/figures")      # -> ({name: [png, pdf]}, [failures])
 
 To add a figure, use `new_figure` / `style_axes` / `save` and the `STYLES` list, so it looks like the others.
+Every figure needs a title, a full x label and y label on every axis (units where a unit exists, e.g. "Accuracy (%)"), and a
+title on every legend. `check_figure` enforces this inside `save`: a figure that breaks a rule is not written and `make_all`
+reports it. Short forms such as TPR, FPR or tau may only appear in parentheses after the full name.
+
+`apply_style(scale=2.0)` scales every size (fonts, lines, markers) for slides; colours, fonts, spines and grid do not change.
 The numbers plotted are the numbers passed in: nothing is smoothed or re-fitted here, except the precision curves, which
 are the closed formulas strict precision = strict TPR / (detection rate + r * FPR) and detection precision =
 detection rate / (detection rate + r * FPR).
 """
+import re
 from pathlib import Path
 
 import numpy as np
@@ -42,26 +48,39 @@ def pyplot():
     return plt
 
 
-def apply_style():
+SCALE = 1.0      # size factor of the current style: 1 for the report, about 2 for slides (see apply_style)
+
+
+def apply_style(scale=None):
+    """The one look of every figure. `scale` multiplies sizes only (fonts, line widths, markers), never colours or layout rules.
+    Without `scale` the last value given is kept, so `pyplot()` and `save()` do not reset a slide style."""
     import matplotlib
     from cycler import cycler
+    global SCALE
+    if scale is not None:
+        SCALE = float(scale)
+    k = SCALE
     matplotlib.rcParams.update({
         "font.family": "serif", "font.serif": ["DejaVu Serif", "Times New Roman", "Liberation Serif"],
-        "mathtext.fontset": "dejavuserif", "font.size": 10, "axes.titlesize": 11, "axes.titleweight": "bold",
-        "axes.labelsize": 10.5, "legend.fontsize": 9, "xtick.labelsize": 9, "ytick.labelsize": 9,
-        "figure.titlesize": 12.5, "figure.titleweight": "bold",
+        "mathtext.fontset": "dejavuserif", "font.size": 10 * k, "axes.titlesize": 11 * k, "axes.titleweight": "bold",
+        "axes.labelsize": 10.5 * k, "legend.fontsize": 9 * k, "legend.title_fontsize": 9 * k,
+        "xtick.labelsize": 9 * k, "ytick.labelsize": 9 * k,
+        "figure.titlesize": 12.5 * k, "figure.titleweight": "bold",
         "axes.spines.top": False, "axes.spines.right": False, "axes.axisbelow": True,
-        "axes.grid": True, "grid.color": "0.78", "grid.linestyle": "-", "grid.linewidth": 0.6,
+        "axes.linewidth": 0.8 * k, "xtick.major.width": 0.8 * k, "ytick.major.width": 0.8 * k,
+        "xtick.major.size": 3.5 * k, "ytick.major.size": 3.5 * k,
+        "axes.grid": True, "grid.color": "0.78", "grid.linestyle": "-", "grid.linewidth": 0.6 * k,
         "axes.prop_cycle": cycler(color=[s["color"] for s in STYLES]),
-        "lines.linewidth": 1.8, "lines.markersize": 6, "legend.frameon": False,
+        "lines.linewidth": 1.8 * k, "lines.markersize": 6 * k, "legend.frameon": False,
         "figure.dpi": 100, "savefig.dpi": 200, "savefig.bbox": "tight", "pdf.fonttype": 42,
     })
 
 
-def new_figure(title, width=7.0, height=4.4, ncols=1):
-    """Figure with one overall title. With ncols > 1 the title is the figure title and each axis needs its own title."""
+def new_figure(title, width=7.0, height=4.4, ncols=1, sharey=False):
+    """Figure with one overall title. With ncols > 1 the title is the figure title and each axis needs its own title
+    (`style_axes(..., title=...)`)."""
     plt = pyplot()
-    fig, ax = plt.subplots(1, ncols, figsize=(width, height))
+    fig, ax = plt.subplots(1, ncols, figsize=(width, height), sharey=sharey)
     fig.suptitle(title)
     return fig, ax
 
@@ -81,12 +100,70 @@ def style_axes(ax, xlabel, ylabel, title=None):
         ax.set_title(title, loc="left")
 
 
-def legend_below(ax, ncol=3, title=None):
-    return ax.legend(loc="upper center", bbox_to_anchor=(0.5, -0.2), ncol=ncol, title=title, columnspacing=1.4)
+def legend_below(ax, ncol=3, title=None, y=-0.2, **kw):
+    """The one legend placement: centred under the axes, no frame. Every legend needs a title (see `check_figure`)."""
+    return ax.legend(loc="upper center", bbox_to_anchor=(0.5, y), ncol=ncol, title=title, columnspacing=1.4, **kw)
+
+
+# short forms that must not stand alone in a title, axis label, tick label or legend text
+ABBREVIATIONS = ("TPR", "FPR", "tau", "τ", "std", "AoI", "AUC")
+
+
+def _no_parentheses(text):
+    """`text` without the parts in parentheses, where a short form is allowed after the full name."""
+    prev = None
+    while prev != text:
+        prev, text = text, re.sub(r"\([^()]*\)", " ", text)
+    return text
+
+
+def _short_forms(text):
+    return [a for a in ABBREVIATIONS if re.search(r"(?<![\w])" + re.escape(a) + r"(?![\w])", _no_parentheses(text))]
+
+
+def check_figure(fig, name=""):
+    """Raise ValueError listing every problem: a missing figure title, a missing x or y label on a visible axis, a legend
+    without a title, a panel title missing when there are several panels, or a short form standing alone in any text."""
+    bad = []
+    axes = [a for a in fig.axes if a.get_visible()]
+    st = fig._suptitle.get_text().strip() if fig._suptitle is not None else ""
+    if not st:
+        bad.append("no figure title")
+    texts = [("figure title", st)]
+    for i, a in enumerate(axes, 1):
+        where = f"axis {i}"
+        if not a.get_xlabel().strip():
+            bad.append(f"{where}: no x label")
+        if not a.get_ylabel().strip():
+            bad.append(f"{where}: no y label")
+        if len(axes) > 1 and not a.get_title(loc="left").strip() and not a.get_title().strip():
+            bad.append(f"{where}: no panel title")
+        leg = a.get_legend()
+        if leg is not None:
+            if not leg.get_title().get_text().strip():
+                bad.append(f"{where}: legend without a title")
+            texts += [(f"{where} legend", t.get_text()) for t in leg.get_texts()] + [(f"{where} legend title", leg.get_title().get_text())]
+        texts += [(f"{where} x label", a.get_xlabel()), (f"{where} y label", a.get_ylabel()),
+                  (f"{where} title", a.get_title(loc="left") + " " + a.get_title())]
+        texts += [(f"{where} tick label", t.get_text()) for t in a.get_xticklabels() + a.get_yticklabels()]
+    for where, text in texts:
+        for a in _short_forms(text):
+            bad.append(f"{where} uses the short form {a!r} without the full name: {text!r}")
+    if bad:
+        raise ValueError(f"{name or 'figure'}: " + "; ".join(bad))
+
+
+def legend_note(ax, kind, text):
+    """Explain a band or error bars in the legend (so the axis label stays short): kind is "band" or "bars"."""
+    if kind == "band":
+        ax.fill_between([], [], [], color=OI["gray"], alpha=0.3, lw=0, label=text)
+    else:
+        ax.plot([], [], color="black", marker="|", ms=9, mew=1.2, ls="none", label=text)
 
 
 def save(fig, out_dir, name):
-    """Write <out_dir>/<name>.png and .pdf. -> [png path, pdf path]."""
+    """Write <out_dir>/<name>.png and .pdf, after `check_figure`. -> [png path, pdf path]."""
+    check_figure(fig, name)
     plt = pyplot()
     out = Path(out_dir)
     out.mkdir(parents=True, exist_ok=True)
@@ -139,8 +216,8 @@ def _dashed():
     return (0, (2, 2))
 
 
-def _legend_ax(ax, ncol=2, y=-0.2):
-    return ax.legend(loc="upper center", bbox_to_anchor=(0.5, y), ncol=ncol, columnspacing=1.4)
+def _legend_ax(ax, title, ncol=2, y=-0.2):
+    return legend_below(ax, ncol, title, y)
 
 
 # ---------------------------------------------------------------- closed world
@@ -159,14 +236,14 @@ def fig_guessing_curve(leak, out_dir, name=FIGURES[0]):
         k = np.arange(1, len(topk) + 1)
         Ms.add(e["M"])
         ax.plot(k, topk, color=colors[j % 7], ls=STYLES[j % 5]["ls"], marker=marks[j % 7], markevery=max(1, len(k) // 8), ms=4.5,
-                label=LABEL[key] + (f" (M = {e['M']})" if e["M"] != 100 else ""), zorder=3)
+                label=LABEL[key] + (f" (number of sites M = {e['M']})" if e["M"] != 100 else ""), zorder=3)
     for M in sorted(Ms, reverse=True):
         ax.plot(np.arange(1, M + 1), np.arange(1, M + 1) / M, color=OI["gray"], lw=0.9, ls=":", zorder=1)
-    ax.plot([], [], color=OI["gray"], lw=0.9, ls=":", label="Chance (k / M)")
+    ax.plot([], [], color=OI["gray"], lw=0.9, ls=":", label="Chance (k guesses out of M sites)")
     ax.set_xscale("log")
     percent_axis(ax, 1.02)
-    style_axes(ax, "Number of guesses, k (log scale)", "Probability the true site is among the k guesses (%)")
-    _legend_ax(ax, 2)
+    style_axes(ax, "Number of guesses allowed, k (count, log scale)", "Probability the true site is among the k guesses (%)")
+    _legend_ax(ax, "Test setting (mean over seeds)", 2)
     return save(fig, out_dir, name)
 
 
@@ -182,8 +259,8 @@ def fig_error_concentration(persite, out_dir, name=FIGURES[1]):
     ax.set_xticks(ks, [str(k) for k in ks])
     ax.minorticks_off()
     percent_axis(ax, 1.02)
-    style_axes(ax, "Number of worst sites, k (log scale)", "Share of all errors (%)")
-    _legend_ax(ax, 1)
+    style_axes(ax, "Number of worst sites, k (count, log scale)", "Share of all errors (%)")
+    _legend_ax(ax, "Where the errors fall", 1)
     return save(fig, out_dir, name)
 
 
@@ -194,25 +271,25 @@ def _roc_arrays(op):
 
 def fig_roc(res, out_dir, name=FIGURES[2]):
     """(3) ROC on the test traces: strict TPR against FPR (solid), any-site detection rate (dashed), 1% FPR point marked."""
-    fig, ax = new_figure("Open world, Standard model: ROC curve", width=7.2, height=4.8)
+    fig, ax = new_figure("Open world, Standard model: receiver operating characteristic (ROC) curve", width=7.2, height=4.8)
     for j, s in enumerate(_seeds(res)):
         o = res["per_seed"][s]["openworld"]
         r, c = _roc_arrays(o), SEED_COLORS[j % 3]
         m = r["fpr"] > 0
-        ax.plot(r["fpr"][m], r["strict_tpr"][m], color=c, ls="-", zorder=3, label=f"Strict TPR, seed {s}")
+        ax.plot(r["fpr"][m], r["strict_tpr"][m], color=c, ls="-", zorder=3, label=f"Strict true positive rate, seed {s}")
         ax.plot(r["fpr"][m], r["detection"][m], color=c, ls="--", lw=1.3, zorder=3)
         op = o["operating_point"]
         ax.plot([op["fpr"]], [op["strict_tpr"]], marker="o", ms=8, mfc=c, mec="black", mew=1.2, ls="none", zorder=6)
     ax.axvline(0.01, color=OI["black"], ls=":", lw=1.1, zorder=1)
-    ax.plot([], [], color="0.3", ls="--", label="Detection rate (any site), same seed colour")
-    ax.plot([], [], marker="o", ms=8, mfc="white", mec="black", ls="none", label="Chosen tau (validation FPR 1%)")
-    ax.plot([], [], color=OI["black"], ls=":", label="FPR = 1%")
+    ax.plot([], [], color="0.3", ls="--", label="Detection rate (any site answered), same seed colour")
+    ax.plot([], [], marker="o", ms=8, mfc="white", mec="black", ls="none", label="Chosen threshold (1% validation false positive rate)")
+    ax.plot([], [], color=OI["black"], ls=":", label="1% false positive rate cap")
     ax.set_xscale("log")
     ax.set_xlim(1e-4, 1.0)
     ax.set_xticks([1e-4, 1e-3, 1e-2, 1e-1, 1.0], ["0.01%", "0.1%", "1%", "10%", "100%"])
     percent_axis(ax, 1.02)
-    style_axes(ax, "False positive rate, FPR (%, log scale)", "True positive rate (%)")
-    _legend_ax(ax, 2)
+    style_axes(ax, "False positive rate (%, log scale)", "True positive rate (%)")
+    _legend_ax(ax, "Curve (test traces)", 2)
     return save(fig, out_dir, name)
 
 
@@ -223,7 +300,7 @@ def _prec(r, ratio):
 
 def fig_precision_vs_tpr(res, out_dir, name=FIGURES[3]):
     """(4) Strict precision against strict TPR, one curve per base rate, operating point marked (every seed)."""
-    fig, ax = new_figure("Open world, Standard model: precision against TPR", width=7.2, height=4.8)
+    fig, ax = new_figure("Open world, Standard model: precision against true positive rate", width=7.2, height=4.8)
     ratios = res["ratios"]
     for j, ratio in enumerate(ratios):
         c = RATIO_COLORS[j % 4]
@@ -235,13 +312,13 @@ def fig_precision_vs_tpr(res, out_dir, name=FIGURES[3]):
             op = o["operating_point"]
             ax.plot([op["strict_tpr"]], [op["precision"]["strict"][str(ratio)]], marker="X", ms=9, mfc=c, mec="black", mew=0.9,
                     ls="none", zorder=6)
-    ax.plot([], [], marker="X", ms=9, mfc="white", mec="black", ls="none", label="Chosen tau (one marker per seed)")
+    ax.plot([], [], marker="X", ms=9, mfc="white", mec="black", ls="none", label="Chosen threshold (one marker per seed)")
     ax.set_xlim(0, 1.0)
     from matplotlib.ticker import PercentFormatter
     ax.xaxis.set_major_formatter(PercentFormatter(1.0, decimals=0))
     percent_axis(ax, 1.02)
     style_axes(ax, "Strict true positive rate (%)", "Strict precision (%)")
-    _legend_ax(ax, 3).set_title("Unmonitored : monitored visits (base rate)")
+    _legend_ax(ax, "Base rate (unmonitored : monitored visits)", 3)
     return save(fig, out_dir, name)
 
 
@@ -268,8 +345,9 @@ def fig_precision_vs_base_rate(res, out_dir, name=FIGURES[4]):
     ax.set_xticks(res["ratios"], [f"{r}:1" for r in res["ratios"]])
     ax.minorticks_off()
     percent_axis(ax, 1.02)
-    style_axes(ax, "Unmonitored : monitored visits (base rate, log scale)", "Precision (%, mean of seeds, band = 1 std)")
-    _legend_ax(ax, 2)
+    style_axes(ax, "Base rate (unmonitored : monitored visits, log scale)", "Precision (%, mean of seeds)")
+    legend_note(ax, "band", "Band: 1 standard deviation over seeds")
+    _legend_ax(ax, "Precision type", 2)
     return save(fig, out_dir, name)
 
 
@@ -277,7 +355,7 @@ def fig_outcomes(res, out_dir, name=FIGURES[5]):
     """(6) What the guesser answers at the chosen tau: monitored traces (right / wrong / called unmonitored) and unmonitored
     traces (rejected / false alarm). Mean of seeds, test traces."""
     op = res["summary"]["openworld"]["operating_point"]
-    fig, ax = new_figure("Open world, Standard model: outcomes at the chosen tau", width=7.6, height=3.8)
+    fig, ax = new_figure("Open world, Standard model: outcomes at the chosen threshold", width=7.6, height=3.8)
     rows = [("Monitored traces", [("right", "Right site", op["strict_tpr"]["mean"]), ("wrong", "Wrong site (misidentified)", op["misidentified"]["mean"]),
                                   ("called_unmonitored", "Called unmonitored", op["called_unmonitored"]["mean"])]),
             ("Unmonitored traces", [("rejected", "Rejected (called unmonitored)", op["rejected"]["mean"]),
@@ -298,9 +376,9 @@ def fig_outcomes(res, out_dir, name=FIGURES[5]):
     from matplotlib.ticker import PercentFormatter
     ax.xaxis.set_major_formatter(PercentFormatter(1.0, decimals=0))
     ax.grid(axis="y", visible=False)
-    style_axes(ax, "Share of traces (%, mean of seeds)", "")
+    style_axes(ax, "Share of traces (%, mean of seeds)", "Type of test trace")
     handles = [plt_patch(OUTCOME_COLORS[k], seen[k]) for k in ("right", "wrong", "called_unmonitored", "rejected", "false_alarm")]
-    ax.legend(handles=handles, loc="upper center", bbox_to_anchor=(0.5, -0.28), ncol=2, columnspacing=1.4)
+    legend_below(ax, 2, "Outcome (share of traces)", -0.28, handles=handles)
     return save(fig, out_dir, name)
 
 
@@ -311,25 +389,25 @@ def plt_patch(color, label):
 
 def fig_tau_tuning(res, out_dir, name=FIGURES[6]):
     """(7) Choosing tau on the validation traces: validation FPR and strict TPR against 1 - tau, the 1% cut marked."""
-    fig, ax = new_figure("Open world, Standard model: tuning tau on validation traces", width=7.4, height=4.8)
+    fig, ax = new_figure("Open world, Standard model: tuning the threshold on validation traces", width=7.4, height=4.8)
     for j, s in enumerate(_seeds(res)):
         o = res["per_seed"][s]["openworld"]
         t, c = o["tuning"], SEED_COLORS[j % 3]
         x = np.asarray(t["one_minus_tau"], dtype=float)
         m = x > 0
-        ax.plot(x[m], np.asarray(t["fpr"])[m], color=c, ls="--", lw=1.5, zorder=3, label=f"FPR, seed {s}")
-        ax.plot(x[m], np.asarray(t["strict_tpr"])[m], color=c, ls="-", zorder=3, label=f"Strict TPR, seed {s}")
+        ax.plot(x[m], np.asarray(t["fpr"])[m], color=c, ls="--", lw=1.5, zorder=3, label=f"False positive rate, seed {s}")
+        ax.plot(x[m], np.asarray(t["strict_tpr"])[m], color=c, ls="-", zorder=3, label=f"Strict true positive rate, seed {s}")
         if o["one_minus_tau"] > 0:
             ax.plot([o["one_minus_tau"]] * 2, [o["valid"]["fpr"], o["valid"]["strict_tpr"]], ls="none", marker="o", ms=8, mfc=c,
                     mec="black", mew=1.1, zorder=6)
     ax.axhline(0.01, color=OI["black"], ls=":", lw=1.1, zorder=1)
-    ax.plot([], [], color=OI["black"], ls=":", label="1% FPR cap")
-    ax.plot([], [], marker="o", ms=8, mfc="white", mec="black", ls="none", label="Chosen tau")
+    ax.plot([], [], color=OI["black"], ls=":", label="1% false positive rate cap")
+    ax.plot([], [], marker="o", ms=8, mfc="white", mec="black", ls="none", label="Chosen threshold")
     ax.set_xscale("log")
     ax.invert_xaxis()
     percent_axis(ax, 1.02)
-    style_axes(ax, "1 - tau (log scale; tau grows to the right)", "Share of validation traces (%)")
-    _legend_ax(ax, 3)
+    style_axes(ax, "One minus the confidence threshold (log scale; the threshold grows to the right)", "Share of validation traces (%)")
+    _legend_ax(ax, "Curve (validation traces)", 3)
     return save(fig, out_dir, name)
 
 
@@ -348,13 +426,13 @@ def fig_drift_accuracy(res, out_dir, name=FIGURES[7]):
     fig, ax = new_figure("Closed world: accuracy against the age of the test traces", width=7.0, height=4.4)
     st = STYLES[0]
     ax.fill_between(days, m - sd, m + sd, color=st["color"], alpha=0.18, lw=0, zorder=2)
-    ax.plot(days, m, color=st["color"], ls=st["ls"], marker=st["marker"], zorder=3, label="Closed-world DF (mean of seeds, band = 1 std)")
+    ax.plot(days, m, color=st["color"], ls=st["ls"], marker=st["marker"], zorder=3, label="Closed-world Deep Fingerprinting (mean of seeds; band = 1 standard deviation)")
     for x, y in zip(days, m):
         ax.text(x, y + 0.012, f"{100 * y:.1f}%", ha="center", va="bottom", fontsize=8)
     ax.set_xticks(days, [AGE_LABEL[a] for a in ages], rotation=20, ha="right")
     percent_axis(ax, 1.05, max(0.0, np.floor((m.min() - sd.max() - 0.05) * 20) / 20))
     style_axes(ax, "Age of the test traces (days after the training crawl)", "Accuracy (%)")
-    _legend_ax(ax, 1, -0.3)
+    _legend_ax(ax, "Model", 1, -0.3)
     return save(fig, out_dir, name)
 
 
@@ -363,7 +441,7 @@ def fig_drift_standard(res, out_dir, name=FIGURES[8]):
     d = res["summary"]["drift"]["standard"]
     ages = _ages(d)
     days = [AGE_DAYS[a] for a in ages]
-    fig, ax = new_figure("Open world, Standard model: outcomes under drift at the fixed tau", width=7.2, height=4.6)
+    fig, ax = new_figure("Open world, Standard model: outcomes under drift at the fixed threshold", width=7.2, height=4.6)
     for j, (key, label) in enumerate((("right", "Right site"), ("wrong", "Wrong site (misidentified)"), ("called_unmonitored", "Called unmonitored"))):
         st = STYLES[j]
         m = np.array([d[a][key]["mean"] for a in ages])
@@ -372,8 +450,9 @@ def fig_drift_standard(res, out_dir, name=FIGURES[8]):
         ax.plot(days, m, color=OUTCOME_COLORS[key], ls=st["ls"], marker=st["marker"], label=label, zorder=3)
     ax.set_xticks(days, [AGE_LABEL[a] for a in ages], rotation=20, ha="right")
     percent_axis(ax, 1.02)
-    style_axes(ax, "Age of the test traces (days after the training crawl)", "Share of monitored traces (%, band = 1 std)")
-    _legend_ax(ax, 3, -0.3)
+    style_axes(ax, "Age of the test traces (days after the training crawl)", "Share of monitored traces (%, mean of seeds)")
+    legend_note(ax, "band", "Band: 1 standard deviation over seeds")
+    _legend_ax(ax, "Outcome for monitored traces", 2, -0.3)
     return save(fig, out_dir, name)
 
 
@@ -399,8 +478,9 @@ def fig_drift90_accuracy(res, out_dir, name=FIGURES[9]):
     percent_axis(ax, 1.12)
     ax.set_yticks(np.arange(0, 1.01, 0.2))
     ax.grid(axis="x", visible=False)
-    style_axes(ax, "Test set", "Accuracy (%, mean of seeds, bars = 1 std)")
-    _legend_ax(ax, 1, -0.3)
+    style_axes(ax, "Test set (crawl)", "Accuracy (%, mean of seeds)")
+    legend_note(ax, "bars", "Error bar: 1 standard deviation over seeds")
+    _legend_ax(ax, "Reference", 1, -0.3)
     return save(fig, out_dir, name)
 
 
@@ -417,13 +497,13 @@ def fig_drift_error_share(persite, out_dir, name=FIGURES[10]):
     ax.set_xticks(x, [AGE_LABEL[a] for a in ages])
     percent_axis(ax, 1.0)
     style_axes(ax, "Age of the test traces (days after the training crawl)", "Share of all errors (%)")
-    _legend_ax(ax, 2, -0.22)
+    _legend_ax(ax, "Share of errors from 5 sites", 2, -0.22)
     return save(fig, out_dir, name)
 
 
 # ---------------------------------------------------------------- leakage
-CHAIN = (("mi_fano", "Fano bound"), ("mi_ce", "Cross-entropy bound"), ("mi_plugin", "Plug-in I(X; guess)"),
-         ("leakage_acc", "log2(M x accuracy)"), ("leakage_cm", "Maximal leakage"))
+CHAIN = (("mi_fano", "Fano bound"), ("mi_ce", "Cross-entropy bound"), ("mi_plugin", "Plug-in mutual information I(X; guess)"),
+         ("leakage_acc", "log2(M x accuracy) bound"), ("leakage_cm", "Maximal leakage"))
 
 
 def fig_leakage_chain(leak, out_dir, name=FIGURES[11]):
@@ -446,9 +526,10 @@ def fig_leakage_chain(leak, out_dir, name=FIGURES[11]):
     ax.plot([], [], color=OI["black"], ls=_dashed(), lw=1.2, label="log2 M (most that can leak)")
     ax.set_xticks(x, [SHORT[k] for k in keys], rotation=20, ha="right")
     ax.set_ylim(0, max(log2m) * 1.06)
-    style_axes(ax, "Test setting", "Information leaked (bits; bars = 95% bootstrap interval)")
+    style_axes(ax, "Test setting", "Information leaked (bits)")
+    legend_note(ax, "bars", "Error bar: 95% bootstrap interval")
     ax.grid(axis="x", visible=False)
-    ax.legend(loc="upper center", bbox_to_anchor=(0.5, -0.34), ncol=3, columnspacing=1.4)
+    legend_below(ax, 3, "Leakage measure", -0.34)
     return save(fig, out_dir, name)
 
 
@@ -457,7 +538,7 @@ def fig_leakage_vs_age(leak, out_dir, name=FIGURES[12]):
     ages = [a for a in ("closed", "10d", "2w", "4w", "6w") if a in leak["settings"]]
     days = [0 if a == "closed" else AGE_DAYS[a] for a in ages]
     fig, ax = new_figure("Closed world: leakage against the age of the test traces", width=7.2, height=4.8)
-    for j, (stat, label) in enumerate((("leakage_cm", "Maximal leakage"), ("mi_plugin", "Plug-in I(X; guess)"),
+    for j, (stat, label) in enumerate((("leakage_cm", "Maximal leakage"), ("mi_plugin", "Plug-in mutual information I(X; guess)"),
                                        ("mi_ce", "Cross-entropy bound"), ("mi_fano", "Fano bound"))):
         st = STYLES[j]
         m = np.array([leak["settings"][a]["point"][stat]["mean"] for a in ages])
@@ -469,8 +550,9 @@ def fig_leakage_vs_age(leak, out_dir, name=FIGURES[12]):
     ax.plot(days, log2m, color=OI["black"], ls=":", lw=1.2, label="log2 M", zorder=2)
     ax.set_xticks(days, ["Same crawl" if d == 0 else f"{d} d" for d in days])
     ax.set_ylim(0, max(log2m) * 1.04)
-    style_axes(ax, "Age of the test traces (days after the training crawl)", "Information leaked (bits; band = 95% interval)")
-    _legend_ax(ax, 3, -0.2)
+    style_axes(ax, "Age of the test traces (days after the training crawl)", "Information leaked (bits)")
+    legend_note(ax, "band", "Band: 95% bootstrap interval")
+    _legend_ax(ax, "Leakage measure", 3, -0.2)
     return save(fig, out_dir, name)
 
 
@@ -484,7 +566,7 @@ def fig_leakage_open_world(leak, out_dir, name=FIGURES[13]):
            yerr=[[max(ml["point"]["mean"] - ml["ci"][0], 0)], [max(ml["ci"][1] - ml["point"]["mean"], 0)]], capsize=3, error_kw={"elinewidth": 1.0})
     ax.hlines(o["log2K"], -0.4, 0.4, color=OI["black"], ls=_dashed(), lw=1.2, zorder=4)
     labels, pos = ["Maximal leakage\n(any prior)"], [0]
-    bars = (("mi_fano", "Fano bound", 0), ("mi_ce", "Cross-entropy bound", 1), ("mi_plugin", "Plug-in I(X; guess)", 2))
+    bars = (("mi_fano", "Fano bound", 0), ("mi_ce", "Cross-entropy bound", 1), ("mi_plugin", "Plug-in mutual information I(X; guess)", 2))
     for gi, q in enumerate(map(str, o["ratios"])):
         base = 3.2 + gi * 3.8
         e = o["by_ratio"][q]
@@ -501,8 +583,9 @@ def fig_leakage_open_world(leak, out_dir, name=FIGURES[13]):
     ax.set_xticks(pos, labels)
     ax.set_ylim(0, o["log2K"] * 1.06)
     ax.grid(axis="x", visible=False)
-    style_axes(ax, "Prior over the 100 sites and unmonitored", "Information leaked (bits; bars = 95% bootstrap interval)")
-    ax.legend(loc="upper center", bbox_to_anchor=(0.5, -0.2), ncol=2, columnspacing=1.4)
+    style_axes(ax, "Prior over the sites (base rate, unmonitored : monitored visits)", "Information leaked (bits)")
+    legend_note(ax, "bars", "Error bar: 95% bootstrap interval")
+    legend_below(ax, 2, "Leakage measure", -0.2)
     return save(fig, out_dir, name)
 
 
