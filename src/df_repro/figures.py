@@ -573,7 +573,7 @@ def fig_leakage_chain(leak, out_dir, name=FIGURES[11]):
     """(12) Closed world: the bound chain (bits) in each test setting, with log2 M."""
     from .leakstudy import ORDER, SHORT
     keys = [k for k in ORDER if k in leak["settings"]]
-    fig, ax = new_figure("Bits leaked by test setting", width=11, height=5.6, caption="Closed world, 100 sites. Bars: mean over seeds; error bars: 95% bootstrap interval; dashed lines: log2 of the number of sites, the most that can leak.")
+    fig, ax = new_figure("Bits by test setting", width=11, height=5.6, caption="Closed world, 100 sites. Bars: mean over seeds; error bars: 95% bootstrap interval; dashed lines: log2 of the number of sites, the most that can be revealed.")
     x = np.arange(len(keys))
     w = 0.84 / len(CHAIN)
     for j, (stat, label) in enumerate(CHAIN):
@@ -585,12 +585,12 @@ def fig_leakage_chain(leak, out_dir, name=FIGURES[11]):
     log2m = [leak["settings"][k]["log2M"] for k in keys]
     for xi, v in zip(x, log2m):
         ax.hlines(v, xi - 0.45, xi + 0.45, color=COLORS["black"], ls=_dashed(), lw=1.2, zorder=4)
-    ax.plot([], [], color=COLORS["black"], ls=_dashed(), lw=1.2, label="log2 M (most that can leak)")
+    ax.plot([], [], color=COLORS["black"], ls=_dashed(), lw=1.2, label="log2 M (most that can be revealed)")
     ax.set_xticks(x, [SHORT[k] for k in keys], rotation=20, ha="right")
     ax.set_ylim(0, max(log2m) * 1.06)
-    style_axes(ax, "Test setting", "Information leaked (bits)")
+    style_axes(ax, "Test setting", "Bits")
     legend_note(ax, "bars", "Error bar: 95% bootstrap interval")
-    _legend_ax(ax, "Leakage measure", 3)
+    _legend_ax(ax, "Quantity", 3)
     return save(fig, out_dir, name)
 
 
@@ -598,7 +598,7 @@ def fig_leakage_vs_age(leak, out_dir, name=FIGURES[12]):
     """(13) Closed world: leakage against the age of the test traces (same crawl, 10d, 2w, 4w, 6w)."""
     ages = [a for a in ("closed", "10d", "2w", "4w", "6w") if a in leak["settings"]]
     days = [0 if a == "closed" else AGE_DAYS[a] for a in ages]
-    fig, ax = new_figure("Leakage against the age of the test traces", width=7.4, height=4.6, caption="Closed world, 100 sites. Lines: mean over seeds; bands: 95% bootstrap interval; dotted line: log2 of the number of sites.")
+    fig, ax = new_figure("Bits against the age of the test traces", width=7.4, height=4.6, caption="Closed world, 100 sites. Lines: mean over seeds; bands: 95% bootstrap interval; dotted line: log2 of the number of sites.")
     for j, (stat, label) in enumerate((("leakage_cm", "Maximal leakage"), ("mi_plugin", "Plug-in mutual information I(X; guess)"),
                                        ("mi_ce", "Cross-entropy bound"), ("mi_fano", "Fano bound"))):
         st = STYLES[j]
@@ -611,9 +611,9 @@ def fig_leakage_vs_age(leak, out_dir, name=FIGURES[12]):
     ax.plot(days, log2m, color=COLORS["black"], ls=":", lw=1.2, label="log2 M", zorder=2)
     ax.set_xticks(days, ["Same crawl" if d == 0 else f"{d} d" for d in days])
     ax.set_ylim(0, max(log2m) * 1.04)
-    style_axes(ax, "Age of the test traces (days after the training crawl)", "Information leaked (bits)")
+    style_axes(ax, "Age of the test traces (days after the training crawl)", "Bits")
     legend_note(ax, "band", "Band: 95% bootstrap interval")
-    _legend_ax(ax, "Leakage measure", 3, -0.2)
+    _legend_ax(ax, "Quantity", 3, -0.2)
     return save(fig, out_dir, name)
 
 
@@ -621,7 +621,7 @@ def fig_leakage_open_world(leak, out_dir, name=FIGURES[13]):
     """(14) Open world, Standard model: maximal leakage (any prior with the same support) and the mutual-information bounds at
     base rates 1:1 and 100:1. The answer set is 100 sites plus "unmonitored" (101 values)."""
     o = leak["open_world"]
-    fig, ax = new_figure("Bits leaked", width=9, height=5.2, caption="Open world, Standard model. Bars: mean over seeds; error bars: 95% bootstrap interval; dashed lines: the most that can leak.")
+    fig, ax = new_figure("Bits in the open world", width=9, height=5.2, caption="Open world, Standard model. Bars: mean over seeds; error bars: 95% bootstrap interval; dashed lines: the most that can be revealed.")
     ml = o["max_leakage"]
     ax.bar(0, ml["point"]["mean"], 0.6, zorder=3, label="Maximal leakage (any prior)", **bar_style(STYLES[4]),
            yerr=[[max(ml["point"]["mean"] - ml["ci"][0], 0)], [max(ml["ci"][1] - ml["point"]["mean"], 0)]], **ERR)
@@ -639,13 +639,13 @@ def fig_leakage_open_world(leak, out_dir, name=FIGURES[13]):
         ax.hlines(e["entropy"], base - 1.4, base + 1.4, color=COLORS["vermillion"], ls=_dashed(), lw=1.3, zorder=4)
         labels.append(f"Base rate {q}:1")
         pos.append(base)
-    ax.plot([], [], color=COLORS["black"], ls=_dashed(), lw=1.2, label=f"log2 {o['K']} (most that can leak, any prior)")
+    ax.plot([], [], color=COLORS["black"], ls=_dashed(), lw=1.2, label=f"log2 {o['K']} (most that can be revealed, any prior)")
     ax.plot([], [], color=COLORS["vermillion"], ls=_dashed(), lw=1.3, label="Entropy of the prior H(X) (most mutual information)")
     ax.set_xticks(pos, labels)
     ax.set_ylim(0, o["log2K"] * 1.06)
-    style_axes(ax, "Prior over the sites (base rate, unmonitored : monitored visits)", "Information leaked (bits)")
+    style_axes(ax, "Prior over the sites (base rate, unmonitored : monitored visits)", "Bits")
     legend_note(ax, "bars", "Error bar: 95% bootstrap interval")
-    legend_top(ax, 2, "Leakage measure")
+    legend_top(ax, 2, "Quantity")
     return save(fig, out_dir, name)
 
 

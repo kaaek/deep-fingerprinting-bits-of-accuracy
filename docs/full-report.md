@@ -143,7 +143,7 @@ In the open world, X is one of the 100 sites or "unmonitored", and so is the ans
 
 ![Open-world leakage](figures/fig14_leakage_open_world.png)
 
-*Figure 14. Open world, Standard model: bits leaked.*
+*Figure 14. Open world, Standard model: bits of maximal leakage and mutual information.*
 
 ## 8. Limits
 

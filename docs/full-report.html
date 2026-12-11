@@ -79,7 +79,7 @@ thead th{border-top:2px solid #1f2933;border-bottom:1px solid #1f2933}
 <p><em>Figure 13. Closed world: leakage against the age of the test traces.</em></p>
 <p>In the open world, X is one of the 100 sites or "unmonitored", and so is the answer. The maximal leakage of the Standard model is {{lk.open.cm}} bits of at most {{lk.open.log2K}}. I set the prior from the base rate, uniform among the monitored sites. The plug-in bound is {{lk.open.1.plugin}} bits at 1:1 and {{lk.open.100.plugin}} bits at 100:1. I do not compare these with the closed-world numbers.</p>
 <p><a href="figures/fig14_leakage_open_world.pdf"><img src="figures/fig14_leakage_open_world.png" alt="Open-world leakage"></a></p>
-<p><em>Figure 14. Open world, Standard model: bits leaked.</em></p>
+<p><em>Figure 14. Open world, Standard model: bits of maximal leakage and mutual information.</em></p>
 <h2>8. Limits</h2>
 <ul><li>The unmonitored pool has one trace per site, which is friendlier than real browsing.</li><li>The cap of {{ow.fpr_cap}} on the FPR is my choice.</li><li>Precision at base rates above 1 is computed from rates and not measured.</li><li>The Drift90 result mixes several causes, and I cannot separate them.</li><li>Three seeds give rough standard deviations.</li><li>Every leakage value is a lower bound from a finite test set and one guesser.</li></ul>
 <h2>9. Reproduce</h2>

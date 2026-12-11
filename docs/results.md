@@ -104,7 +104,7 @@ curl -fL -o data/drift/Drift90.npz \
 
 ## 6. Leakage
 
-Bits leaked, the bounds and the bootstrap intervals are in `leakage.md`.
+The bits of maximal leakage, the bounds and the bootstrap intervals are in `leakage.md`.
 
 ## 7. How to reproduce
 

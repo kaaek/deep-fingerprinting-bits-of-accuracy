@@ -83,8 +83,8 @@ def fig_accuracy(res, out_dir, name=CLOSED_FIGURES[0]):
 def fig_leakage_chain(res, out_dir, name=CLOSED_FIGURES[1]):
     """The bound chain in bits for every condition, with log2 M."""
     cs = conditions(res)
-    fig, ax = F.new_figure("Bits leaked on defended traces", width=11, height=5.6,
-                           caption=f"Closed world, 100 sites. {APPROX} Bars: mean over seeds; error bars: 95% bootstrap interval; dashed lines: log2 of the number of sites, the most that can leak.")
+    fig, ax = F.new_figure("Bits on defended traces", width=11, height=5.6,
+                           caption=f"Closed world, 100 sites. {APPROX} Bars: mean over seeds; error bars: 95% bootstrap interval; dashed lines: log2 of the number of sites, the most that can be revealed.")
     x = np.arange(len(cs))
     w = 0.84 / len(F.CHAIN)
     for j, (stat, label) in enumerate(F.CHAIN):
@@ -95,19 +95,19 @@ def fig_leakage_chain(res, out_dir, name=CLOSED_FIGURES[1]):
         ax.bar(x - 0.42 + w * (j + 0.5), mean, w * 0.92, label=label, zorder=3, yerr=[np.maximum(mean - lo, 0), np.maximum(hi - mean, 0)], **F.ERR, **F.bar_style(st))
     log2m = cs[0]["closed"]["log2M"]
     ax.hlines(log2m, -0.45, len(cs) - 0.55, color=F.COLORS["black"], ls=F._dashed(), lw=1.2, zorder=4)
-    ax.plot([], [], color=F.COLORS["black"], ls=F._dashed(), lw=1.2, label="log2 M (most that can leak)")
+    ax.plot([], [], color=F.COLORS["black"], ls=F._dashed(), lw=1.2, label="log2 M (most that can be revealed)")
     ax.set_xticks(x, [c["label"] for c in cs])
     ax.set_ylim(0, log2m * 1.06)
-    F.style_axes(ax, "Defense and attacker", "Information leaked (bits)")
+    F.style_axes(ax, "Defense and attacker", "Bits")
     F.legend_note(ax, "bars", "Error bar: 95% bootstrap interval")
-    F.legend_top(ax, 3, "Leakage measure")
+    F.legend_top(ax, 3, "Quantity")
     return F.save(fig, out_dir, name)
 
 
 def fig_leakage_vs_overhead(res, out_dir, name=CLOSED_FIGURES[2]):
     """Leakage (bits) against bandwidth overhead (%): one point per condition, error bars in both directions."""
     cs = conditions(res)
-    fig, axes = F.new_figure("Leakage against the cost of the defense", width=11, height=4.8, ncols=2, sharey=False,
+    fig, axes = F.new_figure("Maximal leakage and mutual information against the cost of the defense", width=11, height=4.8, ncols=2, sharey=False,
                              caption=f"Closed world, 100 sites. {APPROX} Points: mean over seeds. Horizontal bars: standard deviation of the overhead over seeds; vertical bars: "
                                      "95% bootstrap interval. Filled: adaptive attacker. Hollow: naive attacker. Dotted line: log2 of the number of sites.")
     for ax, (stat, title) in zip(axes, (("leakage_cm", "Maximal leakage"), ("mi_plugin", "Plug-in mutual information I(X; guess)"))):
@@ -126,7 +126,7 @@ def fig_leakage_vs_overhead(res, out_dir, name=CLOSED_FIGURES[2]):
         ax.set_ylim(0, cs[0]["closed"]["log2M"] * 1.06)
         xmax = max([0.0] + [100 * F._ms(c["overhead"]["bandwidth_overhead"])[0] for c in cs if c["overhead"] is not None])
         ax.set_xlim(-5, max(60.0, xmax * 2.6))                      # the right part of the panel holds the legend
-        F.style_axes(ax, "Bandwidth overhead of the defense (%)", "Information leaked (bits)", title=title)
+        F.style_axes(ax, "Bandwidth overhead of the defense (%)", "Bits", title=title)
         ax.grid(True, axis="x", color=F.GRID, lw=0.7)
     from matplotlib.lines import Line2D
     hs = [Line2D([], [], color=COLOR["undefended"]["color"], marker=COLOR["undefended"]["marker"], ls="none", label="No defense")]
@@ -162,7 +162,7 @@ def fig_open_world(res, out_dir, name=OPEN_FIGURES[0]):
     ax.hlines(k, -0.45, len(cs) - 0.55, color=F.COLORS["black"], ls=F._dashed(), lw=1.2, zorder=4)
     ax.set_xticks(range(len(cs)), [c["label"].replace("\n", ", ") for c in cs], rotation=25, ha="right")
     ax.set_ylim(0, k * 1.06)
-    F.style_axes(ax, "Defense and attacker", "Information leaked (bits)", title="Maximal leakage (any prior)")
+    F.style_axes(ax, "Defense and attacker", "Maximal leakage (bits)", title="Maximal leakage (any prior)")
     ax.legend(handles=[_patch("Adaptive attacker"), _patch("Naive attacker", "//")], loc="lower center", bbox_to_anchor=(0.5, 1.1), ncol=2, title="Attacker", frameon=False)
     return F.save(fig, out_dir, name)
 
