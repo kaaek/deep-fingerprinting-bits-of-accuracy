@@ -56,7 +56,7 @@ Run it on a new root. The old runs of the earlier method are not read or written
 | `report/figures/fig01_...` to `fig14_...` (`.png`, `.pdf`) | the 14 figures |
 | `report/full-report.html`, `full-report.md`, `open-world.md`, `results.md`, `leakage.md` | the docs with the numbers filled in |
 
-The 15 figures:
+The 16 figures:
 
 | Group | Figures |
 |---|---|

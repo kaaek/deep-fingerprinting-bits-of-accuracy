@@ -19,7 +19,7 @@ def done(root):
 
 def test_fourteen_figures_in_both_formats(root, done):
     missing, failed, bad = done
-    assert len(figures.FIGURES) == 15 and len(figures.expected_files("x")) == 30
+    assert len(figures.FIGURES) == 16 and len(figures.expected_files("x")) == 32
     assert missing == [] and failed == [] and bad == []
     for p in figures.expected_files(root / "report" / "figures"):
         assert p.stat().st_size > 1000, p
