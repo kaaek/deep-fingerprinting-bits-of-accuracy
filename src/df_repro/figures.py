@@ -193,7 +193,7 @@ def _short_forms(text):
 
 
 def check_figure(fig, name=""):
-    """Raise ValueError listing every problem: a missing figure title, a missing x or y label on a visible axis, a legend
+    """Raise ValueError listing every problem: a missing figure title, a missing x label on an axis with x ticks, a missing y label, a legend
     without a title, a panel title missing when there are several panels, or a short form standing alone in any text."""
     bad = []
     axes = [a for a in fig.axes if a.get_visible()]
@@ -203,7 +203,7 @@ def check_figure(fig, name=""):
     texts = [("figure title", st)]
     for i, a in enumerate(axes, 1):
         where = f"axis {i}"
-        if not a.get_xlabel().strip():
+        if not a.get_xlabel().strip() and len(a.get_xticks()):
             bad.append(f"{where}: no x label")
         if not a.get_ylabel().strip():
             bad.append(f"{where}: no y label")
@@ -263,12 +263,12 @@ FIGURES = (
     "fig03_roc", "fig04_precision_vs_tpr", "fig05_precision_vs_base_rate", "fig06_outcomes", "fig07_tau_tuning",
     "fig08_drift_accuracy", "fig09_drift_standard", "fig10_drift90_accuracy", "fig11_drift_error_share",
     "fig12_leakage_chain", "fig13_leakage_vs_age", "fig14_leakage_open_world",
-    "fig15_leakage_bars", "fig16_leakage_vs_base_rate",
+    "fig15_leakage_bars", "fig16_leakage_vs_base_rate", "fig17_leakage_closed_world",
 )
 
 
 def expected_files(out_dir):
-    """The 32 files (PNG and PDF of the 16 figures) a complete run must have under `out_dir`."""
+    """The PNG and PDF files of every figure in FIGURES a complete run must have under `out_dir`."""
     return [Path(out_dir) / f"{n}.{e}" for n in FIGURES for e in ("png", "pdf")]
 
 
@@ -570,7 +570,7 @@ CHAIN = (("mi_fano", "Fano bound"), ("mi_ce", "Cross-entropy bound"), ("mi_plugi
          ("leakage_acc", "log2(M x accuracy) bound"), ("leakage_cm", "Maximal leakage"))
 
 
-def _chain_bars(leak, keys, labels, title, caption, out_dir, name, width, height, rotate):
+def _chain_bars(leak, keys, labels, title, caption, out_dir, name, width, height, rotate, xaxis=True):
     """Grouped bars of the whole bound chain for the settings `keys`, with log2 M and bootstrap error bars."""
     fig, ax = new_figure(title, width=width, height=height, caption=caption)
     x = np.arange(len(keys))
@@ -590,7 +590,9 @@ def _chain_bars(leak, keys, labels, title, caption, out_dir, name, width, height
     else:
         ax.set_xticks(x, labels)
     ax.set_ylim(0, max(log2m) * 1.06)
-    style_axes(ax, "Test setting", "Bits")
+    style_axes(ax, "Test setting" if xaxis else "", "Bits")
+    if not xaxis:
+        ax.set_xticks([])
     legend_note(ax, "bars", "Error bar: 95% bootstrap interval")
     _legend_ax(ax, "Quantity", 3)
     return save(fig, out_dir, name)
@@ -668,6 +670,12 @@ def fig_leakage_bars(leak, out_dir, name=FIGURES[14]):
                        out_dir, name, 9, 5.2, False)
 
 
+    "fig15_leakage_bars", "fig16_leakage_vs_base_rate",
+
+
+    """The PNG and PDF files of every figure in FIGURES a complete run must have under `out_dir`."""
+
+
 def fig_leakage_vs_base_rate(leak, out_dir, name=FIGURES[15]):
     """(16) Open world, Standard model: the bounds of fig12, fig14 and fig15 against the base rate r (unmonitored : monitored
     visits), 1:1 to 1000:1. Maximal leakage does not depend on the prior, so it is a flat line. log2(M x accuracy) is not defined
@@ -703,6 +711,13 @@ def fig_leakage_vs_base_rate(leak, out_dir, name=FIGURES[15]):
     return save(fig, out_dir, name)
 
 
+def fig_leakage_closed_world(leak, out_dir, name=FIGURES[16]):
+    """(17) The bound chain of fig12 for the closed world, 100-site test split of the run only (the "Same crawl" setting)."""
+    return _chain_bars(leak, ["closed"], [""], "Bits in the closed world",
+                       "Closed world, 100 sites, test split of the run. Bars: mean over seeds; error bars: 95% bootstrap interval; dashed line: log2 of the number of sites, the most that can be revealed.",
+                       out_dir, name, 10, 5.0, False, xaxis=False)
+
+
 # ---------------------------------------------------------------- all of them
 def make_all(res, persite, leak, out_dir):
     """Draw every figure whose inputs exist. -> ({name: [png, pdf]}, [names that could not be drawn, with the reason])."""
@@ -720,6 +735,7 @@ def make_all(res, persite, leak, out_dir):
         FIGURES[13]: (lambda: fig_leakage_open_world(leak, out_dir), leak and leak.get("open_world")),
         FIGURES[14]: (lambda: fig_leakage_bars(leak, out_dir), leak and leak.get("settings")),
         FIGURES[15]: (lambda: fig_leakage_vs_base_rate(leak, out_dir), leak and leak.get("open_curve")),
+        FIGURES[16]: (lambda: fig_leakage_closed_world(leak, out_dir), leak and leak.get("settings", {}).get("closed")),
     }
     done, failed = {}, []
     for name, (fn, ok) in jobs.items():

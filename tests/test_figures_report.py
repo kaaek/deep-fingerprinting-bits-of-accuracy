@@ -1,4 +1,4 @@
-"""Offline regeneration from synthetic saved scores: all 16 figures exist, the docs fill with no placeholder left."""
+"""Offline regeneration from synthetic saved scores: all 17 figures exist, the docs fill with no placeholder left."""
 import json
 
 import pytest
@@ -19,7 +19,7 @@ def done(root):
 
 def test_fourteen_figures_in_both_formats(root, done):
     missing, failed, bad = done
-    assert len(figures.FIGURES) == 16 and len(figures.expected_files("x")) == 32
+    assert len(figures.FIGURES) == 17 and len(figures.expected_files("x")) == 34
     assert missing == [] and failed == [] and bad == []
     for p in figures.expected_files(root / "report" / "figures"):
         assert p.stat().st_size > 1000, p
