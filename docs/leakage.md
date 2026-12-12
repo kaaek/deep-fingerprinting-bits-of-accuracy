@@ -74,6 +74,10 @@ I do not compare these numbers with the 100-site closed-world ones. The answer s
 
 *Figure 14. Open world, Standard model: maximal leakage, and the mutual-information bounds at base rates 1:1 and 100:1.*
 
+![Bounds against the base rate](figures/fig16_leakage_vs_base_rate.png)
+
+*Figure 16. Open world, Standard model: the same bounds as the base rate goes from 1:1 to 1000:1. Maximal leakage does not depend on the base rate. I do not draw log2(M x accuracy): the open-world code does not define it.*
+
 ## 5. Limits
 
 - Every value is a lower bound from a finite test set and one guesser. A better guesser could recover more.

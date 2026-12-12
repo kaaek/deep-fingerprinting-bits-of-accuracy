@@ -263,7 +263,7 @@ FIGURES = (
     "fig03_roc", "fig04_precision_vs_tpr", "fig05_precision_vs_base_rate", "fig06_outcomes", "fig07_tau_tuning",
     "fig08_drift_accuracy", "fig09_drift_standard", "fig10_drift90_accuracy", "fig11_drift_error_share",
     "fig12_leakage_chain", "fig13_leakage_vs_age", "fig14_leakage_open_world",
-    "fig15_leakage_bars", "fig17_leakage_closed_world",
+    "fig15_leakage_bars", "fig16_leakage_vs_base_rate", "fig17_leakage_closed_world",
 )
 
 
@@ -670,7 +670,48 @@ def fig_leakage_bars(leak, out_dir, name=FIGURES[14]):
                        out_dir, name, 9, 5.2, False)
 
 
-def fig_leakage_closed_world(leak, out_dir, name=FIGURES[15]):
+    "fig15_leakage_bars", "fig16_leakage_vs_base_rate",
+
+
+    """The PNG and PDF files of every figure in FIGURES a complete run must have under `out_dir`."""
+
+
+def fig_leakage_vs_base_rate(leak, out_dir, name=FIGURES[15]):
+    """(16) Open world, Standard model: the bounds of fig12, fig14 and fig15 against the base rate r (unmonitored : monitored
+    visits), 1:1 to 1000:1. Maximal leakage does not depend on the prior, so it is a flat line. log2(M x accuracy) is not defined
+    for the open-world prior in `leakage.py`, so it is not drawn."""
+    o = leak["open_curve"]
+    qs = [str(r) for r in o["ratios"]]
+    rs = np.array([float(q) for q in qs])
+    fig, ax = new_figure("Bits against the base rate", width=9, height=5.2,
+                         caption="Open world, Standard model. Lines: mean over seeds; bands: 95% bootstrap interval. Maximal leakage does not depend on the base rate.")
+    ax.plot(rs, [o["by_ratio"][q]["entropy"] for q in qs], color=STYLES[3]["color"], ls=STYLES[3]["ls"], lw=1.6, zorder=2,
+            label="Entropy of the prior H(X) (most mutual information)")
+    for j, (stat, label) in enumerate((("mi_fano", "Fano bound"), ("mi_ce", "Cross-entropy bound"), ("mi_plugin", "Plug-in mutual information I(X; guess)"))):
+        st = STYLES[j]
+        m = np.array([o["by_ratio"][q][stat]["point"]["mean"] for q in qs])
+        lo = np.array([o["by_ratio"][q][stat]["ci"][0] for q in qs])
+        hi = np.array([o["by_ratio"][q][stat]["ci"][1] for q in qs])
+        ax.fill_between(rs, lo, hi, color=st["color"], alpha=0.18, lw=0, zorder=2)
+        ax.plot(rs, m, color=st["color"], ls=st["ls"], marker=st["marker"], ms=3.5, markevery=5, label=label, zorder=3)
+    ml = o["max_leakage"]
+    st = STYLES[4]
+    ax.axhspan(ml["ci"][0], ml["ci"][1], color=st["color"], alpha=0.18, lw=0, zorder=1)
+    ax.axhline(ml["point"]["mean"], color=st["color"], ls=st["ls"], zorder=2, label="Maximal leakage (any prior, same at every base rate)")
+    ax.axhline(o["log2K"], color=COLORS["black"], ls=_dashed(), lw=1.2, zorder=2, label=f"log2 {o['K']} (most that can be revealed, any prior)")
+    ax.set_xscale("log")
+    ticks = [1, 10, 100, 1000]
+    ax.set_xticks(ticks, [f"{t}:1" for t in ticks])
+    ax.minorticks_off()
+    ax.set_xlim(1, 1000)
+    ax.set_ylim(0, o["log2K"] * 1.04)
+    style_axes(ax, "Base rate (unmonitored : monitored visits)", "Bits")
+    legend_note(ax, "band", "Band: 95% bootstrap interval")
+    legend_top(ax, 2, "Quantity")
+    return save(fig, out_dir, name)
+
+
+def fig_leakage_closed_world(leak, out_dir, name=FIGURES[16]):
     """(17) The bound chain of fig12 for the closed world, 100-site test split of the run only (the "Same crawl" setting)."""
     return _chain_bars(leak, ["closed"], [""], "Bits in the closed world",
                        "Closed world, 100 sites, test split of the run. Bars: mean over seeds; error bars: 95% bootstrap interval; dashed line: log2 of the number of sites, the most that can be revealed.",
@@ -693,7 +734,8 @@ def make_all(res, persite, leak, out_dir):
         FIGURES[12]: (lambda: fig_leakage_vs_age(leak, out_dir), leak and leak.get("settings")),
         FIGURES[13]: (lambda: fig_leakage_open_world(leak, out_dir), leak and leak.get("open_world")),
         FIGURES[14]: (lambda: fig_leakage_bars(leak, out_dir), leak and leak.get("settings")),
-        FIGURES[15]: (lambda: fig_leakage_closed_world(leak, out_dir), leak and leak.get("settings", {}).get("closed")),
+        FIGURES[15]: (lambda: fig_leakage_vs_base_rate(leak, out_dir), leak and leak.get("open_curve")),
+        FIGURES[16]: (lambda: fig_leakage_closed_world(leak, out_dir), leak and leak.get("settings", {}).get("closed")),
     }
     done, failed = {}, []
     for name, (fn, ok) in jobs.items():

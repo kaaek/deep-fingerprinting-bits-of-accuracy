@@ -31,6 +31,8 @@ ORDER = ("closed", "10d", "2w", "4w", "6w", "drift90_superior", "drift90_inferio
 BITS = ("leakage_cm", "leakage_acc", "mi_fano", "mi_ce", "mi_plugin")
 OPEN_RATIOS = (1, 100)           # base rates (unmonitored : monitored visits) at which the mutual-information bounds are shown
 OPEN_BOOT = 200
+# base rates of the leakage-against-base-rate curve (fig16): ten per decade from 1:1 to 1000:1, so 1, 10, 100 and 1000 are on it
+CURVE_RATIOS = tuple(int(10 ** (k / 10)) if k % 10 == 0 else round(10 ** (k / 10), 4) for k in range(31))
 
 
 def _read(p):
@@ -120,13 +122,18 @@ def analyze(runs, seeds, names=None, n_boot=1000, n_perm=20, open_boot=OPEN_BOOT
     runs = Path(runs)
     z = {s: runlog.load_scores(runs / f"seed{s}" / "scores" / "closed.npz") for s in seeds}
     res = {"seeds": list(seeds), "n_boot": n_boot, "n_perm": n_perm, "open_n_boot": open_boot,
-           "settings": closed_settings(z, seeds, n_boot, n_perm), "open_world": None}
+           "settings": closed_settings(z, seeds, n_boot, n_perm), "open_world": None, "open_curve": None}
     if all((runs / f"seed{s}" / "scores" / "standard.npz").exists() for s in seeds):
         per_seed = {}
         for s in seeds:
             p = runs / f"seed{s}" / "scores" / "standard.npz"
             per_seed[str(s)] = open_world_seed(runlog.load_scores(p), _read(p.with_suffix(".json")), n_boot=open_boot, seed=s)
         res["open_world"] = summarize_open(per_seed)
+        # the same bounds on a dense grid of base rates (same code, same saved scores), for the curve of fig16
+        curve = {str(s): open_world_seed(runlog.load_scores(runs / f"seed{s}" / "scores" / "standard.npz"),
+                                         _read(runs / f"seed{s}" / "scores" / "standard.json"), ratios=CURVE_RATIOS, n_boot=open_boot, seed=s)
+                 for s in seeds}
+        res["open_curve"] = summarize_open(curve, CURVE_RATIOS)
     return res
 
 
