@@ -63,7 +63,7 @@ The 15 figures:
 | Closed world | 1 guessing curve, 2 error concentration |
 | Open world, Standard model | 3 ROC curve, 4 precision against TPR, 5 precision against base rate, 6 outcomes, 7 tau tuning |
 | Relaxations | 8 accuracy against age, 9 Standard model under drift, 10 Drift90 accuracy, 11 error share under drift |
-| Leakage | 12 bound chain (closed world), 13 leakage against age, 14 open-world leakage, 15 maximal leakage in four settings |
+| Leakage | 12 bound chain (closed world), 13 leakage against age, 14 open-world leakage, 15 bound chain in four settings |
 
 ## Docs
 
