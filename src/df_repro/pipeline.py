@@ -11,13 +11,13 @@ Stages, in this order, one after the other (one process at a time, so the single
                                                               -> <root>/seed<s>/scores/closed.npz (+ .json)
         score-standard-s  Standard model on the validation and test traces and the 4 drift ages
                                                               -> <root>/seed<s>/scores/standard.npz (+ .json)
-    report            offline, from the scores only: results (summary, per-site, leakage), the 15 figures, the report pages
+    report            offline, from the scores only: results (summary, per-site, leakage), the 16 figures, the report pages
                                                               -> <root>/results/*.json, <root>/report/
 Resuming: a stage whose last output file exists is skipped (that file is always written last). A stage that was cut off
 is run again from its start, so a training run that dies at epoch 20 restarts at epoch 1. The pipeline refuses to resume
 into a root that was started with other settings (epochs, unmonitored pool size, data files).
 Logs: <root>/pipeline.log (stage starts, ends, durations, epoch lines, errors) and <root>/logs/<stage>.log (full output).
-Exit code: 0 only if every stage is done and all 30 figure files (15 figures, PNG and PDF) exist. Otherwise non-zero with
+Exit code: 0 only if every stage is done and all 32 figure files (16 figures, PNG and PDF) exist. Otherwise non-zero with
 the reason on stderr: 1 a stage failed, 2 bad input or settings, 3 a figure or result file is missing.
 Never run it on a root that holds the old runs: use a new folder (runs/ is not tracked by git).
 """

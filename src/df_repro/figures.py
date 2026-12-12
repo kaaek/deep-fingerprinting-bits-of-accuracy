@@ -263,12 +263,12 @@ FIGURES = (
     "fig03_roc", "fig04_precision_vs_tpr", "fig05_precision_vs_base_rate", "fig06_outcomes", "fig07_tau_tuning",
     "fig08_drift_accuracy", "fig09_drift_standard", "fig10_drift90_accuracy", "fig11_drift_error_share",
     "fig12_leakage_chain", "fig13_leakage_vs_age", "fig14_leakage_open_world",
-    "fig15_leakage_bars",
+    "fig15_leakage_bars", "fig17_leakage_closed_world",
 )
 
 
 def expected_files(out_dir):
-    """The 30 files (PNG and PDF of the 15 figures) a complete run must have under `out_dir`."""
+    """The PNG and PDF files of every figure in FIGURES a complete run must have under `out_dir`."""
     return [Path(out_dir) / f"{n}.{e}" for n in FIGURES for e in ("png", "pdf")]
 
 
@@ -668,6 +668,13 @@ def fig_leakage_bars(leak, out_dir, name=FIGURES[14]):
                        out_dir, name, 9, 5.2, False)
 
 
+def fig_leakage_closed_world(leak, out_dir, name=FIGURES[15]):
+    """(17) The bound chain of fig12 for the closed world, 100-site test split of the run only (the "Same crawl" setting)."""
+    return _chain_bars(leak, ["closed"], ["Same crawl"], "Bits in the closed world",
+                       "Closed world, 100 sites, test split of the run. Bars: mean over seeds; error bars: 95% bootstrap interval; dashed line: log2 of the number of sites, the most that can be revealed.",
+                       out_dir, name, 10, 5.0, False)
+
+
 # ---------------------------------------------------------------- all of them
 def make_all(res, persite, leak, out_dir):
     """Draw every figure whose inputs exist. -> ({name: [png, pdf]}, [names that could not be drawn, with the reason])."""
@@ -684,6 +691,7 @@ def make_all(res, persite, leak, out_dir):
         FIGURES[12]: (lambda: fig_leakage_vs_age(leak, out_dir), leak and leak.get("settings")),
         FIGURES[13]: (lambda: fig_leakage_open_world(leak, out_dir), leak and leak.get("open_world")),
         FIGURES[14]: (lambda: fig_leakage_bars(leak, out_dir), leak and leak.get("settings")),
+        FIGURES[15]: (lambda: fig_leakage_closed_world(leak, out_dir), leak and leak.get("settings", {}).get("closed")),
     }
     done, failed = {}, []
     for name, (fn, ok) in jobs.items():
