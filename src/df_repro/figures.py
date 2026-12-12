@@ -263,11 +263,12 @@ FIGURES = (
     "fig03_roc", "fig04_precision_vs_tpr", "fig05_precision_vs_base_rate", "fig06_outcomes", "fig07_tau_tuning",
     "fig08_drift_accuracy", "fig09_drift_standard", "fig10_drift90_accuracy", "fig11_drift_error_share",
     "fig12_leakage_chain", "fig13_leakage_vs_age", "fig14_leakage_open_world",
+    "fig15_leakage_bars",
 )
 
 
 def expected_files(out_dir):
-    """The 28 files (PNG and PDF of the 14 figures) a complete run must have under `out_dir`."""
+    """The 30 files (PNG and PDF of the 15 figures) a complete run must have under `out_dir`."""
     return [Path(out_dir) / f"{n}.{e}" for n in FIGURES for e in ("png", "pdf")]
 
 
@@ -569,11 +570,9 @@ CHAIN = (("mi_fano", "Fano bound"), ("mi_ce", "Cross-entropy bound"), ("mi_plugi
          ("leakage_acc", "log2(M x accuracy) bound"), ("leakage_cm", "Maximal leakage"))
 
 
-def fig_leakage_chain(leak, out_dir, name=FIGURES[11]):
-    """(12) Closed world: the bound chain (bits) in each test setting, with log2 M."""
-    from .leakstudy import ORDER, SHORT
-    keys = [k for k in ORDER if k in leak["settings"]]
-    fig, ax = new_figure("Bits by test setting", width=11, height=5.6, caption="Closed world, 100 sites. Bars: mean over seeds; error bars: 95% bootstrap interval; dashed lines: log2 of the number of sites, the most that can be revealed.")
+def _chain_bars(leak, keys, labels, title, caption, out_dir, name, width, height, rotate):
+    """Grouped bars of the whole bound chain for the settings `keys`, with log2 M and bootstrap error bars."""
+    fig, ax = new_figure(title, width=width, height=height, caption=caption)
     x = np.arange(len(keys))
     w = 0.84 / len(CHAIN)
     for j, (stat, label) in enumerate(CHAIN):
@@ -586,12 +585,24 @@ def fig_leakage_chain(leak, out_dir, name=FIGURES[11]):
     for xi, v in zip(x, log2m):
         ax.hlines(v, xi - 0.45, xi + 0.45, color=COLORS["black"], ls=_dashed(), lw=1.2, zorder=4)
     ax.plot([], [], color=COLORS["black"], ls=_dashed(), lw=1.2, label="log2 M (most that can be revealed)")
-    ax.set_xticks(x, [SHORT[k] for k in keys], rotation=20, ha="right")
+    if rotate:
+        ax.set_xticks(x, labels, rotation=20, ha="right")
+    else:
+        ax.set_xticks(x, labels)
     ax.set_ylim(0, max(log2m) * 1.06)
     style_axes(ax, "Test setting", "Bits")
     legend_note(ax, "bars", "Error bar: 95% bootstrap interval")
     _legend_ax(ax, "Quantity", 3)
     return save(fig, out_dir, name)
+
+
+def fig_leakage_chain(leak, out_dir, name=FIGURES[11]):
+    """(12) Closed world: the bound chain (bits) in each test setting, with log2 M."""
+    from .leakstudy import ORDER, SHORT
+    keys = [k for k in ORDER if k in leak["settings"]]
+    return _chain_bars(leak, keys, [SHORT[k] for k in keys], "Bits by test setting",
+                       "Closed world, 100 sites. Bars: mean over seeds; error bars: 95% bootstrap interval; dashed lines: log2 of the number of sites, the most that can be revealed.",
+                       out_dir, name, 11, 5.6, True)
 
 
 def fig_leakage_vs_age(leak, out_dir, name=FIGURES[12]):
@@ -649,6 +660,14 @@ def fig_leakage_open_world(leak, out_dir, name=FIGURES[13]):
     return save(fig, out_dir, name)
 
 
+def fig_leakage_bars(leak, out_dir, name=FIGURES[14]):
+    """(15) The bound chain of fig12 in four settings: closed world (AWF), AWF 6 weeks, Drift90 superior, Drift90 inferior."""
+    picks = (("closed", "AWF"), ("6w", "AWF 6 weeks"), ("drift90_superior", "Drift90 superior"), ("drift90_inferior", "Drift90 inferior"))
+    return _chain_bars(leak, [k for k, _ in picks], [lab for _, lab in picks], "Bits in four settings",
+                       "Closed world, AWF and Drift90 test sets. Bars: mean over seeds; error bars: 95% bootstrap interval; dashed lines: log2 of the number of sites, the most that can be revealed.",
+                       out_dir, name, 9, 5.2, False)
+
+
 # ---------------------------------------------------------------- all of them
 def make_all(res, persite, leak, out_dir):
     """Draw every figure whose inputs exist. -> ({name: [png, pdf]}, [names that could not be drawn, with the reason])."""
@@ -664,6 +683,7 @@ def make_all(res, persite, leak, out_dir):
         FIGURES[11]: (lambda: fig_leakage_chain(leak, out_dir), leak and leak.get("settings")),
         FIGURES[12]: (lambda: fig_leakage_vs_age(leak, out_dir), leak and leak.get("settings")),
         FIGURES[13]: (lambda: fig_leakage_open_world(leak, out_dir), leak and leak.get("open_world")),
+        FIGURES[14]: (lambda: fig_leakage_bars(leak, out_dir), leak and leak.get("settings")),
     }
     done, failed = {}, []
     for name, (fn, ok) in jobs.items():

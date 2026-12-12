@@ -56,14 +56,14 @@ Run it on a new root. The old runs of the earlier method are not read or written
 | `report/figures/fig01_...` to `fig14_...` (`.png`, `.pdf`) | the 14 figures |
 | `report/full-report.html`, `full-report.md`, `open-world.md`, `results.md`, `leakage.md` | the docs with the numbers filled in |
 
-The 14 figures:
+The 15 figures:
 
 | Group | Figures |
 |---|---|
 | Closed world | 1 guessing curve, 2 error concentration |
 | Open world, Standard model | 3 ROC curve, 4 precision against TPR, 5 precision against base rate, 6 outcomes, 7 tau tuning |
 | Relaxations | 8 accuracy against age, 9 Standard model under drift, 10 Drift90 accuracy, 11 error share under drift |
-| Leakage | 12 bound chain (closed world), 13 leakage against age, 14 open-world leakage |
+| Leakage | 12 bound chain (closed world), 13 leakage against age, 14 open-world leakage, 15 bound chain in four settings |
 
 ## Docs
 
