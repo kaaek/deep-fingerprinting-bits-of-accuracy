@@ -192,4 +192,4 @@ def test_the_undefended_pipeline_is_unchanged_by_the_defended_one():
     a = pipeline.parse(["--root", "x", "--device", "cpu"])
     names = [n for n, _, _ in pipeline.stage_list("x", [0], a)]
     assert names == ["train-closed-0", "train-standard-0", "score-closed-0", "score-standard-0", "report"]
-    assert len(figures.FIGURES) == 14
+    assert len(figures.FIGURES) == 16

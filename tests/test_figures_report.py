@@ -1,4 +1,4 @@
-"""Offline regeneration from synthetic saved scores: all 15 figures exist, the docs fill with no placeholder left."""
+"""Offline regeneration from synthetic saved scores: all 16 figures exist, the docs fill with no placeholder left."""
 import json
 
 import pytest
@@ -19,7 +19,7 @@ def done(root):
 
 def test_fourteen_figures_in_both_formats(root, done):
     missing, failed, bad = done
-    assert len(figures.FIGURES) == 15 and len(figures.expected_files("x")) == 30
+    assert len(figures.FIGURES) == 16 and len(figures.expected_files("x")) == 32
     assert missing == [] and failed == [] and bad == []
     for p in figures.expected_files(root / "report" / "figures"):
         assert p.stat().st_size > 1000, p
@@ -38,10 +38,10 @@ def test_a_missing_figure_is_detected(root, done):
 def test_figure_with_missing_input_is_reported_not_hidden(root, tmp_path):
     summary = json.loads((root / "results" / "summary.json").read_text())
     leak = json.loads((root / "results" / "leakage.json").read_text())
-    leak["open_world"] = None
+    leak["open_world"] = leak["open_curve"] = None
     _, failed = figures.make_all(summary, json.loads((root / "results" / "persite.json").read_text()), leak, tmp_path)
-    assert failed == ["fig14_leakage_open_world: input missing"]
-    assert len(figures.missing_files(tmp_path)) == 2
+    assert failed == ["fig14_leakage_open_world: input missing", "fig16_leakage_vs_base_rate: input missing"]
+    assert len(figures.missing_files(tmp_path)) == 4
 
 
 def test_docs_fill_without_placeholders(root, done):
