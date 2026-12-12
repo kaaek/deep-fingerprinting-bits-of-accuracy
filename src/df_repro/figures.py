@@ -193,7 +193,7 @@ def _short_forms(text):
 
 
 def check_figure(fig, name=""):
-    """Raise ValueError listing every problem: a missing figure title, a missing x or y label on a visible axis, a legend
+    """Raise ValueError listing every problem: a missing figure title, a missing x label on an axis with x ticks, a missing y label, a legend
     without a title, a panel title missing when there are several panels, or a short form standing alone in any text."""
     bad = []
     axes = [a for a in fig.axes if a.get_visible()]
@@ -203,7 +203,7 @@ def check_figure(fig, name=""):
     texts = [("figure title", st)]
     for i, a in enumerate(axes, 1):
         where = f"axis {i}"
-        if not a.get_xlabel().strip():
+        if not a.get_xlabel().strip() and len(a.get_xticks()):
             bad.append(f"{where}: no x label")
         if not a.get_ylabel().strip():
             bad.append(f"{where}: no y label")
@@ -570,7 +570,7 @@ CHAIN = (("mi_fano", "Fano bound"), ("mi_ce", "Cross-entropy bound"), ("mi_plugi
          ("leakage_acc", "log2(M x accuracy) bound"), ("leakage_cm", "Maximal leakage"))
 
 
-def _chain_bars(leak, keys, labels, title, caption, out_dir, name, width, height, rotate):
+def _chain_bars(leak, keys, labels, title, caption, out_dir, name, width, height, rotate, xaxis=True):
     """Grouped bars of the whole bound chain for the settings `keys`, with log2 M and bootstrap error bars."""
     fig, ax = new_figure(title, width=width, height=height, caption=caption)
     x = np.arange(len(keys))
@@ -590,7 +590,9 @@ def _chain_bars(leak, keys, labels, title, caption, out_dir, name, width, height
     else:
         ax.set_xticks(x, labels)
     ax.set_ylim(0, max(log2m) * 1.06)
-    style_axes(ax, "Test setting", "Bits")
+    style_axes(ax, "Test setting" if xaxis else "", "Bits")
+    if not xaxis:
+        ax.set_xticks([])
     legend_note(ax, "bars", "Error bar: 95% bootstrap interval")
     _legend_ax(ax, "Quantity", 3)
     return save(fig, out_dir, name)
@@ -670,9 +672,9 @@ def fig_leakage_bars(leak, out_dir, name=FIGURES[14]):
 
 def fig_leakage_closed_world(leak, out_dir, name=FIGURES[15]):
     """(17) The bound chain of fig12 for the closed world, 100-site test split of the run only (the "Same crawl" setting)."""
-    return _chain_bars(leak, ["closed"], ["Same crawl"], "Bits in the closed world",
+    return _chain_bars(leak, ["closed"], [""], "Bits in the closed world",
                        "Closed world, 100 sites, test split of the run. Bars: mean over seeds; error bars: 95% bootstrap interval; dashed line: log2 of the number of sites, the most that can be revealed.",
-                       out_dir, name, 10, 5.0, False)
+                       out_dir, name, 10, 5.0, False, xaxis=False)
 
 
 # ---------------------------------------------------------------- all of them
