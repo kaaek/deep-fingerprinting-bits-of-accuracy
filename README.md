@@ -14,9 +14,17 @@ DF reports 98.3% accuracy in a friendly setting. Every test visit goes to a site
 
 The closed world stays as it was: 100 outputs, arg-max, same-crawl test traces.
 
+![Bar chart of five measures in bits for four closed-world test settings: same crawl, 2 weeks, 6 weeks and Drift90 superior. The bars are near the 6.64-bit ceiling for the same crawl and fall after that.](docs/images/closed-world-bounds.png)
+
+*On the same crawl, accuracy is 99.53% and the three bounds are 6.57, 6.61 and 6.64 of 6.64 bits. On the other crawl, accuracy is 2.53%, yet maximal leakage is still 3.69 bits, so accuracy alone misleads.*
+
 ## How I score the open world
 
 The paper only asks whether a trace is monitored or not. I score the answer itself: the guesser names one of the 100 sites or says "unmonitored". A monitored trace gets the right site, a wrong site, or "unmonitored". An unmonitored trace is rejected or raises a false alarm (it gets any site). TPR is the share of monitored traces answered with the right site. FPR is the share of unmonitored traces answered with any site. I choose tau on validation traces as the smallest value with a validation FPR of at most 1%, which is the Neyman-Pearson idea of maximizing detection under a cap on false alarms. `docs/open-world.md` has the full method.
+
+![Line chart of precision against the base rate from 1:1 to 1000:1. Strict and paper-style precision fall together from about 99% to under 10%.](docs/images/precision-base-rate.png)
+
+*Strict precision is 98.84% at 1:1 and falls to 47.99% at 100:1, because unmonitored visits swamp the monitored ones.*
 
 ## Run everything: one command
 
@@ -88,6 +96,10 @@ uv run python -m df_repro.defended --root runs/v2 --open-world   # also the Stan
 ```
 
 Two attackers are measured for each defense: DF trained on defended traces (adaptive), and the undefended model of the same seed applied to defended test traces (naive, never retrained). The defended traces are rebuilt from the seed in every stage and not stored.
+
+![Bar chart of five measures in bits for no defense, WTF-PAD adaptive, Walkie-Talkie adaptive and Walkie-Talkie naive. WTF-PAD stays near the 6.64-bit ceiling and Walkie-Talkie adaptive stays near 5.6 bits.](docs/images/defended-bounds.png)
+
+*My WTF-PAD approximation hides almost nothing. My Walkie-Talkie simulator hides at most 1.04 of 6.64 bits, since the cross-entropy bound is 5.60 bits. Both defenses are my approximations.*
 
 ## Module map
 
